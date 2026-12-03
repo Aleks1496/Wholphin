@@ -128,7 +128,12 @@ configure<ApplicationExtension> {
                 "proguard-rules.pro",
             )
             isDebuggable = false
-            if (shouldSign.get()) {
+            // The Home-media optimized APK must update the installed preview in place.
+            val homeMediaSigning = signingConfigs.findByName("homeMediaPreview")
+            if (homeMediaSigning != null) {
+                applicationIdSuffix = ".homemedia.debug"
+                signingConfig = homeMediaSigning
+            } else if (shouldSign.get()) {
                 signingConfig = signingConfigs.getByName("ci")
             } else {
                 val localPropertiesFile = project.rootProject.file("local.properties")
