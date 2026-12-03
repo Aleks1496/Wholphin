@@ -42,17 +42,27 @@ val isBuildingBundle =
         gradle.startParameter.taskNames.any { it.lowercase().contains("bundle") }
     }
 
-val gitTags =
+// The independent preview channel supplies its own version; it does not
+// depend on upstream release tags being present in a newly created fork.
+val previewVersionCode = providers.environmentVariable("HOME_MEDIA_VERSION_CODE")
+val previewVersionName = providers.environmentVariable("HOME_MEDIA_VERSION_NAME")
+
+val gitTags by lazy {
     providers
         .exec { commandLine("git", "tag", "--list", "v*", "p*") }
         .standardOutput.asText
         .get()
+}
 
-val gitDescribe =
+val gitDescribe by lazy {
     providers
-        .exec { commandLine("git", "describe", "--tags", "--long", "--match=v*") }
+        .exec {
+            commandLine("git", "describe", "--tags", "--long", "--match=v*")
+            isIgnoreExitValue = true
+        }
         .standardOutput.asText
         .getOrElse("v0.0.0")
+}
 
 kotlin {
     compilerOptions {
@@ -75,8 +85,8 @@ configure<ApplicationExtension> {
         applicationId = "com.github.damontecres.wholphin"
         minSdk = libs.versions.minSdk.getInt()
         targetSdk = libs.versions.targetSdk.getInt()
-        versionCode = providers.environmentVariable("HOME_MEDIA_VERSION_CODE").orNull?.toInt() ?: gitTags.trim().lines().size
-        versionName = providers.environmentVariable("HOME_MEDIA_VERSION_NAME").orNull ?: gitDescribe.trim().removePrefix("v").ifBlank { "0.0.0" }
+        versionCode = previewVersionCode.orNull?.toInt() ?: gitTags.trim().lines().size
+        versionName = previewVersionName.orNull ?: gitDescribe.trim().removePrefix("v").ifBlank { "0.0.0" }
         testInstrumentationRunner = "com.github.damontecres.wholphin.test.WholphinTestRunner"
 
         buildConfigField("long", "BUILD_TIME", System.currentTimeMillis().toString())
