@@ -1287,9 +1287,42 @@ components:
       required:
         - id
         - status
+    SeerrDownloadItem:
+      type: object
+      properties:
+        downloadId:
+          type: string
+          nullable: true
+        size:
+          type: integer
+          format: int64
+          nullable: true
+        sizeLeft:
+          type: integer
+          format: int64
+          nullable: true
+        status:
+          type: string
+          nullable: true
+        timeLeft:
+          type: string
+          nullable: true
     MediaInfo:
       type: object
       properties:
+        status4k:
+          type: integer
+          nullable: true
+        downloadStatus:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/SeerrDownloadItem'
+        downloadStatus4k:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/SeerrDownloadItem'
         id:
           type: integer
           readOnly: true

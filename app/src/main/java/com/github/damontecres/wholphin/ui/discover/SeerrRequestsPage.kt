@@ -25,6 +25,10 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.api.seerr.model.MediaRequest
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrItemType
+import com.github.damontecres.wholphin.data.model.SeerrQueueProgress
+import com.github.damontecres.wholphin.data.model.SeerrRequestPhase
+import com.github.damontecres.wholphin.data.model.SeerrRequestProgress
+import com.github.damontecres.wholphin.data.model.seerrRequestProgress
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.CurrentSeerr
 import com.github.damontecres.wholphin.services.NavigationManager
@@ -122,6 +126,7 @@ class SeerrRequestsViewModel
                                                 old.request.type == request.type &&
                                                 old.request.media?.tmdbId == tmdbId &&
                                                 old.request.media?.status == request.media?.status &&
+                                                old.request.media?.status4k == request.media?.status4k &&
                                                 old.request.media?.jellyfinMediaId == request.media?.jellyfinMediaId &&
                                                 old.request.media?.jellyfinMediaId4k == request.media?.jellyfinMediaId4k
                                         val item =
@@ -264,12 +269,24 @@ fun SeerrRequestsPage(
                         showLetterButtons = false,
                         spacing = 16.dp,
                         cardContent = @Composable { (item, index, onClick, onLongClick, widthPx, mod) ->
+                            val progress = item?.request?.let { request ->
+                                val media = request.media
+                                val downloads =
+                                    (if (request.is4k == true) media?.downloadStatus4k else media?.downloadStatus).orEmpty()
+                                seerrRequestProgress(
+                                    request.status,
+                                    if (request.is4k == true) media?.status4k else media?.status,
+                                    downloads.map { SeerrQueueProgress(it.downloadId, it.size, it.sizeLeft, it.status) },
+                                )
+                            }
                             DiscoverItemCard(
                                 item = item?.item,
                                 onClick = onClick,
                                 onLongClick = onLongClick,
                                 showOverlay = true,
                                 modifier = mod,
+                                requestStatusText = progress?.let { requestStatusText(it) },
+                                requestProgressPercent = progress?.percent,
                             )
                         },
                         columns = columns,
@@ -280,4 +297,26 @@ fun SeerrRequestsPage(
             }
         }
     }
+}
+
+@Composable
+private fun requestStatusText(progress: SeerrRequestProgress): String {
+    val label =
+        stringResource(
+            when (progress.phase) {
+                SeerrRequestPhase.APPROVAL -> R.string.seerr_request_approval
+                SeerrRequestPhase.DECLINED -> R.string.seerr_request_declined
+                SeerrRequestPhase.FAILED -> R.string.seerr_request_failed
+                SeerrRequestPhase.AVAILABLE -> R.string.seerr_request_available
+                SeerrRequestPhase.PARTIAL -> R.string.seerr_request_partial
+                SeerrRequestPhase.WAITING -> R.string.seerr_request_waiting
+                SeerrRequestPhase.DOWNLOADING -> R.string.seerr_request_downloading
+                SeerrRequestPhase.PAUSED -> R.string.seerr_request_paused
+                SeerrRequestPhase.WARNING -> R.string.seerr_request_warning
+                SeerrRequestPhase.PREPARING -> R.string.seerr_request_preparing
+                SeerrRequestPhase.DELETED -> R.string.seerr_request_deleted
+                SeerrRequestPhase.UNKNOWN -> R.string.seerr_request_unknown
+            },
+        )
+    return progress.percent?.let { stringResource(R.string.seerr_request_status_with_progress, label, it) } ?: label
 }

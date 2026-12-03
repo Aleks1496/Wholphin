@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -57,6 +58,8 @@ fun DiscoverItemCard(
     showOverlay: Boolean = true,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     width: Dp = Cards.height2x3 * AspectRatios.TALL,
+    requestStatusText: String? = null,
+    requestProgressPercent: Int? = null,
 ) {
     val focused by interactionSource.collectIsFocusedAsState()
     var focusedAfterDelay by remember { mutableStateOf(false) }
@@ -203,6 +206,24 @@ fun DiscoverItemCard(
                         .padding(horizontal = 4.dp)
                         .enableMarquee(focusedAfterDelay),
             )
+        }
+        if (requestStatusText != null) {
+            Text(
+                text = requestStatusText,
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            requestProgressPercent?.let { percent ->
+                Box(
+                    modifier = Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.2f)),
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(percent.coerceIn(0, 100) / 100f)
+                            .height(4.dp).background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
         }
     }
 }
