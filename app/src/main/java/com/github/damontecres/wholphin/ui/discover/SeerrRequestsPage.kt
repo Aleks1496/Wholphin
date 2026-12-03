@@ -276,7 +276,7 @@ fun SeerrRequestsPage(
                                 seerrRequestProgress(
                                     request.status,
                                     if (request.is4k == true) media?.status4k else media?.status,
-                                    downloads.map { SeerrQueueProgress(it.downloadId, it.size, it.sizeLeft, it.status) },
+                                    downloads.map { SeerrQueueProgress(it.downloadId, it.totalBytes, it.sizeLeft, it.status) },
                                 )
                             }
                             DiscoverItemCard(

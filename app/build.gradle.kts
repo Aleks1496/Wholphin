@@ -330,6 +330,8 @@ if (localSpdxTexts != null) {
 
 openApiGenerate {
     generatorName.set("kotlin")
+    // Kotlin generator reserves size; keep the JSON key while naming the property explicitly.
+    nameMappings.put("size", "totalBytes")
     inputSpec.set("$projectDir/src/main/seerr/seerr-api.yml")
     templateDir.set("$projectDir/src/main/seerr/templates")
     outputDir.set("$buildDir/generated/seerr_api")
