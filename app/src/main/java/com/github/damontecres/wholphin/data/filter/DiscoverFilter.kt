@@ -10,6 +10,7 @@ import com.github.damontecres.wholphin.api.seerr.model.TvShowStatus
 import com.github.damontecres.wholphin.ui.data.flip
 import kotlinx.serialization.Serializable
 import org.jellyfin.sdk.model.api.SortOrder
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.time.Duration
 
@@ -106,7 +107,7 @@ data class DiscoverFilter(
             excludeKeywords = excludeKeywordIds?.joinToString(",") { it.toString() },
             sortBy = sortBy?.key(true),
 //            firstAirDateGte = firstAirDateGte?.let { dateFormatter.format(it) },
-//            firstAirDateLte = firstAirDateLte?.let { dateFormatter.format(it) },
+            firstAirDateLte = LocalDate.now().toString(),
             withRuntimeGte = withRuntimeGte?.inWholeMinutes?.toInt(),
             withRuntimeLte = withRuntimeLte?.inWholeMinutes?.toInt(),
             voteAverageGte = voteAverageGte,

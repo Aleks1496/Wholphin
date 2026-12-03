@@ -42,6 +42,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrItemType
+import com.github.damontecres.wholphin.data.model.releasedCatalog
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrService
@@ -95,6 +96,7 @@ class DiscoverSearchViewModel
                             .search(query)
                             .map { seerrService.createDiscoverItem(it) }
                             .filter { it.type == SeerrItemType.MOVIE || it.type == SeerrItemType.TV }
+                            .releasedCatalog()
                     Timber.v("Seerr search complete: %s results", results.size)
                     seerrResults.value = SearchResult.SuccessSeerr(results)
                 } catch (ex: CancellationException) {

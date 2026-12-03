@@ -197,6 +197,7 @@ class DiscoverRequestViewModel
                         _state.update {
                             it.copy(
                                 loading = DataLoadingState.Success(pager),
+                                startIndex = startIndex.coerceIn(0, (pager.size - 1).coerceAtLeast(0)),
                             )
                         }
                     }

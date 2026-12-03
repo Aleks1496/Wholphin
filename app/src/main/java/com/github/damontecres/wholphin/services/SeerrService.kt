@@ -17,6 +17,7 @@ import com.github.damontecres.wholphin.data.model.SeerrAvailability
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.data.model.SeerrPermission
 import com.github.damontecres.wholphin.data.model.hasPermission
+import com.github.damontecres.wholphin.data.model.releasedCatalog
 import com.github.damontecres.wholphin.ui.detail.discover.SeerrProfile
 import com.github.damontecres.wholphin.ui.detail.discover.SeerrRequestData
 import com.github.damontecres.wholphin.ui.detail.discover.SeerrRootFolder
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.update
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
+import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -72,17 +74,19 @@ class SeerrService
 
         suspend fun discoverTv(page: Int = 1): List<DiscoverItem> =
             api.searchApi
-                .discoverTvGet(page = page)
+                .discoverTvGet(page = page, firstAirDateLte = LocalDate.now().toString())
                 .results
                 ?.map { createDiscoverItem(it) }
                 .orEmpty()
+                .releasedCatalog()
 
         suspend fun discoverMovies(page: Int = 1): List<DiscoverItem> =
             api.searchApi
-                .discoverMoviesGet(page = page)
+                .discoverMoviesGet(page = page, primaryReleaseDateLte = LocalDate.now().toString())
                 .results
                 ?.map { createDiscoverItem(it) }
                 .orEmpty()
+                .releasedCatalog()
 
         suspend fun trending(page: Int = 1): List<DiscoverItem> =
             api.searchApi
@@ -90,6 +94,7 @@ class SeerrService
                 .results
                 ?.map { createDiscoverItem(it) }
                 .orEmpty()
+                .releasedCatalog()
 
         suspend fun upcomingMovies(page: Int = 1): List<DiscoverItem> =
             api.searchApi
@@ -141,7 +146,7 @@ class SeerrService
                                 null
                             }
                         }
-                    }.orEmpty()
+                    }.orEmpty().releasedCatalog()
             } else {
                 null
             }
@@ -160,7 +165,8 @@ class SeerrService
                     val cast = credits.cast?.map { createDiscoverItem(it) }.orEmpty()
                     val crew = credits.crew?.map { createDiscoverItem(it) }.orEmpty()
                     (cast + crew)
-                        .distinctBy { it.id }
+                        .distinctBy { it.type to it.id }
+                        .releasedCatalog()
                         .sortedByDescending { it.releaseDate }
                 }
 

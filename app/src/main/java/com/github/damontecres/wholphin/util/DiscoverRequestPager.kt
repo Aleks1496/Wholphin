@@ -7,6 +7,7 @@ import com.github.damontecres.wholphin.api.seerr.model.TvResult
 import com.github.damontecres.wholphin.data.filter.DiscoverFilter
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrItemType
+import com.github.damontecres.wholphin.data.model.isReleasedCatalogItem
 import com.github.damontecres.wholphin.services.SeerrApi
 import com.github.damontecres.wholphin.services.SeerrSearchResult
 import com.github.damontecres.wholphin.ui.discover.discoverGenreTitle
@@ -26,15 +27,25 @@ class DiscoverRequestPager<T>(
     pageSize: Int = SEERR_PAGE_SIZE,
     cacheSize: Long = 16,
 ) : RequestPager<DiscoverItem>(scope, pageSize, cacheSize) {
-    override suspend fun init(initialPosition: Int): DiscoverRequestPager<T> = super.init(initialPosition) as DiscoverRequestPager<T>
+    private val released = ReleasedPageBuffer(pageSize) { item: DiscoverItem ->
+        item.isReleasedCatalogItem()
+    }
+
+    override suspend fun init(initialPosition: Int): DiscoverRequestPager<T> =
+        super.init(0) as DiscoverRequestPager<T>
 
     override suspend fun fetchPage(
         pageNumber: Int,
         includeTotalCount: Boolean,
     ): QueryResult<DiscoverItem> {
-        val result = requestHandler.execute(api, pageNumber + 1) // Seerr pages are 1-indexed
-        val transformed = result.items.map { transform.invoke(it) }
-        return QueryResult(transformed, result.totalCount)
+        val result = released.page(pageNumber) { number ->
+            val raw = requestHandler.execute(api, number)
+            QueryResult(raw.items.map { transform.invoke(it) }, raw.totalCount)
+        }
+        // Filtered results are compacted across upstream page boundaries.
+        // Expose one additional page while more results may exist.
+        totalCount = result.totalCount ?: 0
+        return result
     }
 }
 
@@ -123,9 +134,7 @@ val UpcomingTvRequestHandler =
             api: SeerrApi,
             pageNumber: Int,
         ): QueryResult<TvResult> =
-            api.api.searchApi.discoverTvUpcomingGet(page = pageNumber).let {
-                QueryResult(it.results.orEmpty(), it.totalResults ?: 0)
-            }
+            QueryResult(emptyList(), 0)
     }
 
 val UpcomingMovieRequestHandler =
@@ -134,7 +143,5 @@ val UpcomingMovieRequestHandler =
             api: SeerrApi,
             pageNumber: Int,
         ): QueryResult<MovieResult> =
-            api.api.searchApi.discoverMoviesUpcomingGet(page = pageNumber).let {
-                QueryResult(it.results.orEmpty(), it.totalResults ?: 0)
-            }
+            QueryResult(emptyList(), 0)
     }

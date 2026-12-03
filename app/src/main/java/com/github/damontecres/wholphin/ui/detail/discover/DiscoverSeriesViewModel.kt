@@ -10,6 +10,7 @@ import com.github.damontecres.wholphin.api.seerr.model.RequestRequestIdPutReques
 import com.github.damontecres.wholphin.api.seerr.model.TvDetails
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.data.model.DiscoverItem
+import com.github.damontecres.wholphin.data.model.releasedCatalog
 import com.github.damontecres.wholphin.data.model.DiscoverRating
 import com.github.damontecres.wholphin.data.model.RemoteTrailer
 import com.github.damontecres.wholphin.data.model.RequestStatus
@@ -126,7 +127,7 @@ class DiscoverSeriesViewModel
                                     .results
                                     ?.map { seerrService.createDiscoverItem(it) }
                                     .orEmpty()
-                            _state.update { it.copy(similar = result) }
+                            _state.update { it.copy(similar = result.releasedCatalog()) }
                         }
                         viewModelScope.launchIO {
                             val result =
@@ -135,7 +136,7 @@ class DiscoverSeriesViewModel
                                     .results
                                     ?.map { seerrService.createDiscoverItem(it) }
                                     .orEmpty()
-                            _state.update { it.copy(recommended = result) }
+                            _state.update { it.copy(recommended = result.releasedCatalog()) }
                         }
                     }
                     val people =

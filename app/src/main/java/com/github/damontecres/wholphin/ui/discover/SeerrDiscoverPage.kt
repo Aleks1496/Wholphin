@@ -113,26 +113,6 @@ class SeerrDiscoverViewModel
                         ),
                 )
             }
-            fetchAndUpdateState(seerrService::upcomingMovies) {
-                this.copy(
-                    upcomingMovies =
-                        DiscoverRowData(
-                            ResStringProvider(R.string.upcoming_movies),
-                            it,
-                            DiscoverRequestType.UPCOMING_MOVIES,
-                        ),
-                )
-            }
-            fetchAndUpdateState(seerrService::upcomingTv) {
-                this.copy(
-                    upcomingTv =
-                        DiscoverRowData(
-                            ResStringProvider(R.string.upcoming_tv),
-                            it,
-                            DiscoverRequestType.UPCOMING_TV,
-                        ),
-                )
-            }
             viewModelScope.launchIO {
                 val movieGenres =
                     try {
@@ -316,8 +296,6 @@ data class DiscoverState(
     val movies: DiscoverRowData = DiscoverRowData.EMPTY,
     val tv: DiscoverRowData = DiscoverRowData.EMPTY,
     val trending: DiscoverRowData = DiscoverRowData.EMPTY,
-    val upcomingMovies: DiscoverRowData = DiscoverRowData.EMPTY,
-    val upcomingTv: DiscoverRowData = DiscoverRowData.EMPTY,
     val movieGenres: DataLoadingState<List<Genre>> = DataLoadingState.Pending,
     val tvGenres: DataLoadingState<List<Genre>> = DataLoadingState.Pending,
 )
@@ -325,12 +303,9 @@ data class DiscoverState(
 private const val ROW_TRENDING = 0
 private const val ROW_MOVIES = ROW_TRENDING + 1
 private const val ROW_GENRES_MOVIE = ROW_MOVIES + 1
-private const val ROW_UPCOMING_MOVIES = ROW_GENRES_MOVIE + 1
-private const val ROW_TV = ROW_UPCOMING_MOVIES + 1
+private const val ROW_TV = ROW_GENRES_MOVIE + 1
 private const val ROW_GENRES_TV = ROW_TV + 1
-private const val ROW_UPCOMING_TV = ROW_GENRES_TV + 1
-
-private const val LAST_ROW = ROW_UPCOMING_TV
+private const val LAST_ROW = ROW_GENRES_TV
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -352,9 +327,7 @@ fun SeerrDiscoverPage(
                     when (position.row) {
                         ROW_TRENDING -> state.trending
                         ROW_MOVIES -> state.movies
-                        ROW_UPCOMING_MOVIES -> state.upcomingMovies
                         ROW_TV -> state.tv
-                        ROW_UPCOMING_TV -> state.upcomingTv
                         else -> null
                     }
                 if (discoverRow != null) {
@@ -551,7 +524,6 @@ fun SeerrDiscoverPage(
                         )
                     }
                 }
-                item { discoverItemRow(ROW_UPCOMING_MOVIES, state.upcomingMovies) }
 
                 // TV
                 item { discoverItemRow(ROW_TV, state.tv) }
@@ -592,7 +564,6 @@ fun SeerrDiscoverPage(
                         )
                     }
                 }
-                item { discoverItemRow(ROW_UPCOMING_TV, state.upcomingTv) }
             }
         }
     }
