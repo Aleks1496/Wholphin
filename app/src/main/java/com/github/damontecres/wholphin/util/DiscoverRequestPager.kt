@@ -27,9 +27,9 @@ class DiscoverRequestPager<T>(
     pageSize: Int = SEERR_PAGE_SIZE,
     cacheSize: Long = 16,
 ) : RequestPager<DiscoverItem>(scope, pageSize, cacheSize) {
-    private val released = ReleasedPageBuffer(pageSize) { item: DiscoverItem ->
+    private val released = ReleasedPageBuffer(pageSize, { item: DiscoverItem ->
         item.isReleasedCatalogItem()
-    }
+    })
 
     override suspend fun init(initialPosition: Int): DiscoverRequestPager<T> =
         super.init(0) as DiscoverRequestPager<T>

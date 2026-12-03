@@ -40,7 +40,10 @@ class ExtrasService
                     .filterNot {
                         it.extraType == ExtraType.THEME_SONG ||
                             it.extraType == ExtraType.THEME_VIDEO ||
-                            it.extraType == ExtraType.TRAILER
+                            it.extraType == ExtraType.TRAILER ||
+                            it.extraType == ExtraType.CLIP ||
+                            it.extraType == ExtraType.SAMPLE ||
+                            it.extraType == ExtraType.FEATURETTE
                     }.map { BaseItem.from(it, api) }
                     .groupBy { it.data.extraType ?: ExtraType.UNKNOWN }
 

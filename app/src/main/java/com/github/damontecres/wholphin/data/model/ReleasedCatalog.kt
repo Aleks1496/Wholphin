@@ -4,11 +4,11 @@ import java.time.LocalDate
 
 // Only explicit promotional labels, not arbitrary title substrings.
 private val promoSuffix = Regex(
-    """(?:^|[\s:–—(\[])(?:official\s+|официальн\p{L}*\s+)?(?:trailer|teaser|трейлер|тизер|проморолик|анонс|featurette|sneak peek)(?:\s*(?:#?\d+|hd|4k|1080p|720p|[)\]]))*\s*$""",
+    """(?:^|[\s:–—(\[])(?:official\s+|официальн\p{L}*\s+)?(?:trailer|teaser|трейлер|тизер|проморолик|анонс|featurette|sample|семпл|sneak peek)(?:\s*(?:#?\d+|hd|4k|1080p|720p|[)\]]))*\s*$""",
     RegexOption.IGNORE_CASE,
 )
 private val promoPrefix = Regex(
-    """^(?:official\s+|официальн\p{L}*\s+)?(?:trailer|teaser|трейлер|тизер|проморолик|анонс|featurette)\s*[:–—]""",
+    """^(?:official\s+|официальн\p{L}*\s+)?(?:trailer|teaser|трейлер|тизер|проморолик|анонс|featurette|sample|семпл)\s*[:–—]""",
     RegexOption.IGNORE_CASE,
 )
 
