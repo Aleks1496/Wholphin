@@ -75,14 +75,23 @@ configure<ApplicationExtension> {
         applicationId = "com.github.damontecres.wholphin"
         minSdk = libs.versions.minSdk.getInt()
         targetSdk = libs.versions.targetSdk.getInt()
-        versionCode = gitTags.trim().lines().size
-        versionName = gitDescribe.trim().removePrefix("v").ifBlank { "0.0.0" }
+        versionCode = providers.environmentVariable("HOME_MEDIA_VERSION_CODE").orNull?.toInt() ?: gitTags.trim().lines().size
+        versionName = providers.environmentVariable("HOME_MEDIA_VERSION_NAME").orNull ?: gitDescribe.trim().removePrefix("v").ifBlank { "0.0.0" }
         testInstrumentationRunner = "com.github.damontecres.wholphin.test.WholphinTestRunner"
 
         buildConfigField("long", "BUILD_TIME", System.currentTimeMillis().toString())
     }
 
     signingConfigs {
+        if (providers.environmentVariable("HOME_MEDIA_PREVIEW_KEYSTORE").isPresent) {
+            create("homeMediaPreview") {
+                storeFile = file(providers.environmentVariable("HOME_MEDIA_PREVIEW_KEYSTORE").get())
+                storePassword = providers.environmentVariable("HOME_MEDIA_PREVIEW_PASSWORD").get()
+                keyAlias = "homemedia-preview"
+                keyPassword = providers.environmentVariable("HOME_MEDIA_PREVIEW_PASSWORD").get()
+                storeType = "PKCS12"
+            }
+        }
         if (shouldSign.get()) {
             create("ci") {
                 file("ci.keystore").writeBytes(
@@ -128,7 +137,8 @@ configure<ApplicationExtension> {
             isMinifyEnabled = false
             isShrinkResources = false
             isDebuggable = true
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".homemedia.debug"
+            signingConfigs.findByName("homeMediaPreview")?.let { signingConfig = it }
         }
     }
     flavorDimensions += "version"
