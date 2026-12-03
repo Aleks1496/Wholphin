@@ -1307,6 +1307,12 @@ components:
         timeLeft:
           type: string
           nullable: true
+        trackedDownloadStatus:
+          type: string
+          nullable: true
+        trackedDownloadState:
+          type: string
+          nullable: true
     MediaInfo:
       type: object
       properties:

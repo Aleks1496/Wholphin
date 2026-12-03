@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.data.model
 
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -55,5 +56,35 @@ class SeerrRequestProgressTest {
     fun supportsFilesLargerThanIntAndDoesNotRoundUpToComplete() {
         assertEquals(50, seerrRequestProgress(2, 3, listOf(job(size = 8_000_000_000, left = 4_000_000_000))).percent)
         assertEquals(99, seerrRequestProgress(2, 3, listOf(job(size = 100_000_000, left = 1))).percent)
+    }
+
+    @Test
+    fun distinguishesUpcomingPremiereAndConfirmedHomeRelease() {
+        val today = LocalDate.of(2026, 12, 3)
+        val future = today.plusDays(15)
+        assertEquals(SeerrRequestPhase.AWAITING_PREMIERE, seerrRequestProgress(2, 3, emptyList(), SeerrReleaseWindow(future), today).phase)
+        assertEquals(SeerrRequestPhase.AWAITING_RELEASE, seerrRequestProgress(2, 3, emptyList(), SeerrReleaseWindow(today.minusDays(1), future), today).phase)
+        assertEquals(SeerrRequestPhase.WAITING, seerrRequestProgress(2, 3, emptyList(), SeerrReleaseWindow(today.minusDays(1)), today).phase)
+        assertEquals(SeerrRequestPhase.WAITING, seerrRequestProgress(2, 3, emptyList(), SeerrReleaseWindow(today, today), today).phase)
+        assertEquals(SeerrRequestPhase.DOWNLOADING, seerrRequestProgress(2, 3, listOf(job()), SeerrReleaseWindow(future), today).phase)
+        assertEquals(SeerrRequestPhase.AVAILABLE, seerrRequestProgress(5, 5, emptyList(), SeerrReleaseWindow(future), today).phase)
+    }
+
+    @Test
+    fun explicitImportWarningTakesPrecedenceOverCompletedTransfer() {
+        val completed = job(left = 0, status = "completed")
+        assertEquals(SeerrRequestPhase.PREPARING, seerrRequestProgress(2, 3, listOf(completed)).phase)
+        val warning = completed.copy(trackedDownloadStatus = "warning", trackedDownloadState = "importPending")
+        assertEquals(SeerrRequestProgress(SeerrRequestPhase.IMPORT_ERROR, 100), seerrRequestProgress(2, 3, listOf(warning)))
+        assertEquals(SeerrRequestPhase.WARNING, seerrRequestProgress(2, 3, listOf(job().copy(trackedDownloadStatus = "warning"))).phase)
+        assertEquals(SeerrRequestPhase.AVAILABLE, seerrRequestProgress(5, 5, listOf(warning)).phase)
+    }
+
+    @Test
+    fun parsesDatesWithoutInventingMissingDates() {
+        assertEquals(LocalDate.of(2026, 12, 18), seerrMetadataDate("2026-12-18T00:00:00.000Z"))
+        assertEquals(null, seerrMetadataDate("unknown"))
+        assertEquals(null, seerrMetadataDate("2026-02-31"))
+        assertEquals(null, seerrMetadataDate(null))
     }
 }

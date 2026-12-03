@@ -1,10 +1,23 @@
 package com.github.damontecres.wholphin.data.model
 
+import java.time.LocalDate
+
+/** Dates explicitly supplied by media metadata; absent dates are never guessed. */
+data class SeerrReleaseWindow(
+    val premiere: LocalDate?,
+    val homeRelease: LocalDate? = null,
+)
+
+fun seerrMetadataDate(value: String?): LocalDate? =
+    value?.takeIf { it.length >= 10 }?.let { runCatching { LocalDate.parse(it.take(10)) }.getOrNull() }
+
 data class SeerrQueueProgress(
     val downloadId: String?,
     val size: Long?,
     val sizeLeft: Long?,
     val status: String?,
+    val trackedDownloadStatus: String? = null,
+    val trackedDownloadState: String? = null,
 )
 
 enum class SeerrRequestPhase {
@@ -14,6 +27,9 @@ enum class SeerrRequestPhase {
     AVAILABLE,
     PARTIAL,
     WAITING,
+    AWAITING_PREMIERE,
+    AWAITING_RELEASE,
+    IMPORT_ERROR,
     DOWNLOADING,
     PAUSED,
     WARNING,
@@ -35,6 +51,8 @@ fun seerrRequestProgress(
     requestStatus: Int?,
     mediaStatus: Int?,
     downloads: List<SeerrQueueProgress>,
+    releaseWindow: SeerrReleaseWindow? = null,
+    today: LocalDate = LocalDate.now(),
 ): SeerrRequestProgress {
     if (requestStatus == 1) return SeerrRequestProgress(SeerrRequestPhase.APPROVAL)
     if (requestStatus == 3) return SeerrRequestProgress(SeerrRequestPhase.DECLINED)
@@ -46,7 +64,12 @@ fun seerrRequestProgress(
         return SeerrRequestProgress(
             when {
                 mediaStatus == 4 -> SeerrRequestPhase.PARTIAL
-                requestStatus == 2 || mediaStatus == 3 -> SeerrRequestPhase.WAITING
+                requestStatus == 2 || mediaStatus == 3 ->
+                    when {
+                        releaseWindow?.premiere?.isAfter(today) == true -> SeerrRequestPhase.AWAITING_PREMIERE
+                        releaseWindow?.homeRelease?.isAfter(today) == true -> SeerrRequestPhase.AWAITING_RELEASE
+                        else -> SeerrRequestPhase.WAITING
+                    }
                 else -> SeerrRequestPhase.UNKNOWN
             },
         )
@@ -56,7 +79,15 @@ fun seerrRequestProgress(
     val statuses = downloads.mapNotNull { it.status?.lowercase() }
     val phase =
         when {
-            statuses.any { it in setOf("warning", "error", "failed") } -> SeerrRequestPhase.WARNING
+            downloads.any {
+                val state = it.trackedDownloadState?.lowercase()
+                val health = it.trackedDownloadStatus?.lowercase()
+                state in setOf("importpending", "importfailed", "importblocked") &&
+                    health in setOf("warning", "error", "failed")
+            } -> SeerrRequestPhase.IMPORT_ERROR
+            statuses.any { it in setOf("warning", "error", "failed") } ||
+                downloads.any { it.trackedDownloadStatus?.lowercase() in setOf("warning", "error", "failed") } ->
+                SeerrRequestPhase.WARNING
             percent == 100 -> SeerrRequestPhase.PREPARING
             "downloading" in statuses -> SeerrRequestPhase.DOWNLOADING
             "paused" in statuses -> SeerrRequestPhase.PAUSED

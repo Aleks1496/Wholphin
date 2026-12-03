@@ -28,6 +28,8 @@ import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.data.model.SeerrQueueProgress
 import com.github.damontecres.wholphin.data.model.SeerrRequestPhase
 import com.github.damontecres.wholphin.data.model.SeerrRequestProgress
+import com.github.damontecres.wholphin.data.model.SeerrReleaseWindow
+import com.github.damontecres.wholphin.data.model.seerrMetadataDate
 import com.github.damontecres.wholphin.data.model.seerrRequestProgress
 import com.github.damontecres.wholphin.services.BackdropService
 import com.github.damontecres.wholphin.services.CurrentSeerr
@@ -130,6 +132,7 @@ class SeerrRequestsViewModel
                                                 old.request.media?.status4k == request.media?.status4k &&
                                                 old.request.media?.jellyfinMediaId == request.media?.jellyfinMediaId &&
                                                 old.request.media?.jellyfinMediaId4k == request.media?.jellyfinMediaId4k
+                                        var homeRelease = old?.releaseWindow?.homeRelease
                                         val item =
                                             if (unchanged) {
                                                 old?.item
@@ -137,7 +140,16 @@ class SeerrRequestsViewModel
                                                 when (SeerrItemType.fromString(request.type)) {
                                                     SeerrItemType.MOVIE ->
                                                         api.moviesApi.movieMovieIdGet(movieId = tmdbId)
-                                                            .let { seerrService.createDiscoverItem(it) }
+                                                            .let { movie ->
+                                                                // TMDB release types 4 and 5: digital and physical.
+                                                                // Earliest known home release across regions, not a local availability guarantee.
+                                                                homeRelease = movie.releases?.results.orEmpty()
+                                                                    .flatMap { it.releaseDates.orEmpty() }
+                                                                    .filter { it.type == 4 || it.type == 5 }
+                                                                    .mapNotNull { seerrMetadataDate(it.releaseDate) }
+                                                                    .minOrNull()
+                                                                seerrService.createDiscoverItem(movie)
+                                                            }
 
                                                     SeerrItemType.TV ->
                                                         api.tvApi.tvTvIdGet(tvId = tmdbId)
@@ -146,7 +158,7 @@ class SeerrRequestsViewModel
                                                     else -> null
                                                 }
                                             }
-                                        item?.let { RequestGridItem(request, it) }
+                                        item?.let { RequestGridItem(request, it, SeerrReleaseWindow(it.releaseDate, homeRelease)) }
                                     }
                                 }
                             }.awaitAll().filterNotNull()
@@ -190,6 +202,7 @@ data class SeerrRequestsState(
 data class RequestGridItem(
     val request: MediaRequest,
     val item: DiscoverItem,
+    val releaseWindow: SeerrReleaseWindow? = null,
 ) : CardGridItem {
     override val gridId: String = request.id.toString()
     override val playable: Boolean = false
@@ -277,7 +290,13 @@ fun SeerrRequestsPage(
                                 seerrRequestProgress(
                                     request.status,
                                     if (request.is4k == true) media?.status4k else media?.status,
-                                    downloads.map { SeerrQueueProgress(it.downloadId, it.totalBytes, it.sizeLeft, it.status) },
+                                    downloads.map {
+                                        SeerrQueueProgress(
+                                            it.downloadId, it.totalBytes, it.sizeLeft, it.status,
+                                            it.trackedDownloadStatus, it.trackedDownloadState,
+                                        )
+                                    },
+                                    item.releaseWindow,
                                 )
                             }
                             DiscoverItemCard(
@@ -311,6 +330,9 @@ private fun requestStatusText(progress: SeerrRequestProgress): String {
                 SeerrRequestPhase.AVAILABLE -> R.string.seerr_request_available
                 SeerrRequestPhase.PARTIAL -> R.string.seerr_request_partial
                 SeerrRequestPhase.WAITING -> R.string.seerr_request_waiting
+                SeerrRequestPhase.AWAITING_PREMIERE -> R.string.seerr_request_awaiting_premiere
+                SeerrRequestPhase.AWAITING_RELEASE -> R.string.seerr_request_awaiting_release
+                SeerrRequestPhase.IMPORT_ERROR -> R.string.seerr_request_import_error
                 SeerrRequestPhase.DOWNLOADING -> R.string.seerr_request_downloading
                 SeerrRequestPhase.PAUSED -> R.string.seerr_request_paused
                 SeerrRequestPhase.WARNING -> R.string.seerr_request_warning
