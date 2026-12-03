@@ -96,7 +96,8 @@ class SeerrRequestsViewModel
                 }
                 while (true) {
                     refreshRequests()
-                    delay(if (state.value.refreshFailed) 60_000L else 30_000L)
+                    // The server caches download state for ten seconds. Poll only while this tab is resumed.
+                    delay(if (state.value.refreshFailed) 60_000L else 5_000L)
                 }
             }
         }
