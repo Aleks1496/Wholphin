@@ -6362,6 +6362,46 @@ paths:
       responses:
         '204':
           description: Succesfully removed request
+  /request/home-media-cancel:
+    get:
+      operationId: homeMediaCancelCapability
+      summary: Check owner cancellation capability
+      tags:
+        - request
+      responses:
+        '200':
+          description: Owner cancellation capability
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, version]
+                properties:
+                  enabled:
+                    type: boolean
+                  version:
+                    type: integer
+  /request/{requestId}/cancel-own:
+    post:
+      operationId: homeMediaCancelOwnRequest
+      summary: Cancel an owned non-completed request on a compatible server
+      tags:
+        - request
+      parameters:
+        - in: path
+          name: requestId
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Request removed
+        '403':
+          description: Not permitted
+        '404':
+          description: Request not found
+        '409':
+          description: Cancellation requires review
   /request/{requestId}/retry:
     post:
       summary: Retry failed request

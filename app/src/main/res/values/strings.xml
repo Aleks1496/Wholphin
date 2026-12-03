@@ -1006,4 +1006,11 @@
     <string name="seerr_request_awaiting_premiere">Awaiting premiere</string>
     <string name="seerr_request_awaiting_release">Awaiting home release</string>
     <string name="seerr_request_import_error">Media import needs attention</string>
+    <string name="seerr_cancel_confirm">Cancel request for %1$s? Unneeded downloads may be removed. Library files are protected.</string>
+    <string name="seerr_cancel_keep">Keep request</string>
+    <string name="seerr_cancel_own">Delete request</string>
+    <string name="seerr_cancel_hint">Hold OK on your unfinished request to cancel it.</string>
+    <string name="seerr_cancel_busy">Cancelling request…</string>
+    <string name="seerr_cancel_success">Request cancelled</string>
+    <string name="seerr_cancel_failed">Cancellation could not be completed safely. Administrator review may be needed.</string>
 </resources>

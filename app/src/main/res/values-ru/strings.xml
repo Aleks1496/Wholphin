@@ -819,4 +819,11 @@
     <string name="seerr_request_awaiting_premiere">Ожидание премьеры</string>
     <string name="seerr_request_awaiting_release">Ожидание релиза</string>
     <string name="seerr_request_import_error">Ошибка обработки файла</string>
+    <string name="seerr_cancel_confirm">Удалить заявку «%1$s»? Ненужная загрузка может быть удалена. Файлы медиатеки защищены.</string>
+    <string name="seerr_cancel_keep">Оставить заявку</string>
+    <string name="seerr_cancel_own">Удалить заявку</string>
+    <string name="seerr_cancel_hint">Удерживайте OK на своей незавершённой заявке для удаления.</string>
+    <string name="seerr_cancel_busy">Удаление заявки…</string>
+    <string name="seerr_cancel_success">Заявка удалена</string>
+    <string name="seerr_cancel_failed">Не удалось безопасно удалить заявку. Может потребоваться проверка администратором.</string>
 </resources>

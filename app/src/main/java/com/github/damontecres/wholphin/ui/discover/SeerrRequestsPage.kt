@@ -8,6 +8,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
@@ -38,6 +40,8 @@ import com.github.damontecres.wholphin.services.SeerrServerRepository
 import com.github.damontecres.wholphin.services.SeerrService
 import com.github.damontecres.wholphin.ui.cards.DiscoverItemCard
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
+import com.github.damontecres.wholphin.ui.components.DialogPopup
+import com.github.damontecres.wholphin.ui.components.DialogItem
 import com.github.damontecres.wholphin.ui.components.LoadingPage
 import com.github.damontecres.wholphin.ui.detail.CardGrid
 import com.github.damontecres.wholphin.ui.detail.CardGridItem
@@ -58,6 +62,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -76,6 +81,37 @@ class SeerrRequestsViewModel
         val state = MutableStateFlow(SeerrRequestsState.EMPTY)
 
         private var lastConnection: CurrentSeerr? = null
+        val cancelOwnerId = MutableStateFlow<Int?>(null)
+        val cancellingId = MutableStateFlow<Int?>(null)
+        val cancellationMessage = MutableStateFlow<Int?>(null)
+
+        fun cancelOwnRequest(request: MediaRequest) {
+            val connection = lastConnection ?: return
+            val owner = cancelOwnerId.value ?: return
+            if (request.requestedBy?.id != owner || request.status !in 1..4) return
+            if (!cancellingId.compareAndSet(null, request.id)) return
+            cancellationMessage.value = null
+            val api = seerrService.api
+            viewModelScope.launchIO {
+                try {
+                    if (seerrServerRepository.current.firstOrNull() != connection) return@launchIO
+                    api.requestApi.homeMediaCancelOwnRequest(requestId = request.id.toString())
+                    seerrService.markRequestsChanged()
+                    if (seerrServerRepository.current.firstOrNull() == connection) {
+                        cancellationMessage.value = R.string.seerr_cancel_success
+                    }
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    // Do not log request/response payloads, which may contain service information.
+                    if (seerrServerRepository.current.firstOrNull() == connection) {
+                        cancellationMessage.value = R.string.seerr_cancel_failed
+                    }
+                } finally {
+                    cancellingId.value = null
+                }
+            }
+        }
 
         init {
             viewModelScope.launchIO {
@@ -91,6 +127,20 @@ class SeerrRequestsViewModel
                 if (current != lastConnection) {
                     state.value = SeerrRequestsState.EMPTY
                     lastConnection = current
+                    cancelOwnerId.value = null
+                    cancellationMessage.value = null
+                    if (current != null) {
+                        try {
+                            val capability = seerrService.api.requestApi.homeMediaCancelCapability()
+                            if (capability.enabled == true && capability.version == 1) {
+                                cancelOwnerId.value = current.config.id
+                            }
+                        } catch (ex: CancellationException) {
+                            throw ex
+                        } catch (_: Exception) {
+                            // Stock Seerr is compatible: the extra action is simply hidden.
+                        }
+                    }
                 }
                 if (current == null) {
                     state.value = SeerrRequestsState.EMPTY
@@ -224,6 +274,24 @@ fun SeerrRequestsPage(
     viewModel: SeerrRequestsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.state.collectAsState(SeerrRequestsState.EMPTY)
+    val cancelOwnerId by viewModel.cancelOwnerId.collectAsState()
+    val cancellingId by viewModel.cancellingId.collectAsState()
+    val cancellationMessage by viewModel.cancellationMessage.collectAsState()
+    var cancelCandidate by remember(cancelOwnerId) { mutableStateOf<RequestGridItem?>(null) }
+    cancelCandidate?.let { candidate ->
+        DialogPopup(
+            showDialog = true,
+            title = stringResource(R.string.seerr_cancel_confirm, candidate.item.title.orEmpty()),
+            dialogItems = listOf(
+                DialogItem(text = stringResource(R.string.seerr_cancel_keep), onClick = {}),
+                DialogItem(text = stringResource(R.string.seerr_cancel_own), onClick = {
+                    viewModel.cancelOwnRequest(candidate.request)
+                }),
+            ),
+            onDismissRequest = { cancelCandidate = null },
+            waitToLoad = true,
+        )
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(viewModel, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -253,6 +321,21 @@ fun SeerrRequestsPage(
                 }
             }
             Column(modifier = modifier) {
+                if (cancelOwnerId != null && state.data.any {
+                        it.request.requestedBy?.id == cancelOwnerId && it.request.status in 1..4
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.seerr_cancel_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (cancellingId != null) {
+                    Text(text = stringResource(R.string.seerr_cancel_busy))
+                }
+                cancellationMessage?.let { message ->
+                    Text(text = stringResource(message))
+                }
                 if (uiState.refreshFailed) {
                     Text(
                         text = stringResource(R.string.seerr_requests_refresh_failed),
@@ -280,7 +363,12 @@ fun SeerrRequestsPage(
                         onClickItem = { index: Int, item: RequestGridItem ->
                             viewModel.navigationManager.navigateTo(Destination.DiscoveredItem(item.item))
                         },
-                        onLongClickItem = { index: Int, item: RequestGridItem ->
+                        onLongClickItem = { _: Int, item: RequestGridItem ->
+                            if (cancelOwnerId != null && cancellingId == null &&
+                                item.request.requestedBy?.id == cancelOwnerId && item.request.status in 1..4
+                            ) {
+                                cancelCandidate = item
+                            }
                         },
                         onClickPlay = { _, item ->
                         },
