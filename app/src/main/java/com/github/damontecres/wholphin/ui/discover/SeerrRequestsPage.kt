@@ -125,6 +125,7 @@ class SeerrRequestsViewModel
                                         val old = previous[request.id]
                                         val unchanged =
                                             old != null &&
+                                                System.currentTimeMillis() - old.metadataFetchedAt in 0 until 3_600_000L &&
                                                 old.request.status == request.status &&
                                                 old.request.type == request.type &&
                                                 old.request.media?.tmdbId == tmdbId &&
@@ -158,7 +159,12 @@ class SeerrRequestsViewModel
                                                     else -> null
                                                 }
                                             }
-                                        item?.let { RequestGridItem(request, it, SeerrReleaseWindow(it.releaseDate, homeRelease)) }
+                                        item?.let {
+                                            RequestGridItem(
+                                                request, it, SeerrReleaseWindow(it.releaseDate, homeRelease),
+                                                if (unchanged) old!!.metadataFetchedAt else System.currentTimeMillis(),
+                                            )
+                                        }
                                     }
                                 }
                             }.awaitAll().filterNotNull()
@@ -203,6 +209,7 @@ data class RequestGridItem(
     val request: MediaRequest,
     val item: DiscoverItem,
     val releaseWindow: SeerrReleaseWindow? = null,
+    val metadataFetchedAt: Long = System.currentTimeMillis(),
 ) : CardGridItem {
     override val gridId: String = request.id.toString()
     override val playable: Boolean = false
@@ -296,7 +303,7 @@ fun SeerrRequestsPage(
                                             it.trackedDownloadStatus, it.trackedDownloadState,
                                         )
                                     },
-                                    item.releaseWindow,
+                                    item?.releaseWindow,
                                 )
                             }
                             DiscoverItemCard(
