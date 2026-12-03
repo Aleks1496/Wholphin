@@ -82,10 +82,12 @@ class SeerrRequestsViewModel
 
         private var lastConnection: CurrentSeerr? = null
         val cancelOwnerId = MutableStateFlow<Int?>(null)
+        val connectionEpoch = MutableStateFlow(0L)
         val cancellingId = MutableStateFlow<Int?>(null)
         val cancellationMessage = MutableStateFlow<Int?>(null)
 
-        fun cancelOwnRequest(request: MediaRequest) {
+        fun cancelOwnRequest(request: MediaRequest, expectedEpoch: Long) {
+            if (connectionEpoch.value != expectedEpoch) return
             val connection = lastConnection ?: return
             val owner = cancelOwnerId.value ?: return
             if (request.requestedBy?.id != owner || request.status !in 1..4) return
@@ -94,7 +96,7 @@ class SeerrRequestsViewModel
             val api = seerrService.api
             viewModelScope.launchIO {
                 try {
-                    if (seerrServerRepository.current.firstOrNull() != connection) return@launchIO
+                    if (connectionEpoch.value != expectedEpoch || seerrServerRepository.current.firstOrNull() != connection) return@launchIO
                     api.requestApi.homeMediaCancelOwnRequest(requestId = request.id.toString())
                     seerrService.markRequestsChanged()
                     if (seerrServerRepository.current.firstOrNull() == connection) {
@@ -127,6 +129,7 @@ class SeerrRequestsViewModel
                 if (current != lastConnection) {
                     state.value = SeerrRequestsState.EMPTY
                     lastConnection = current
+                    connectionEpoch.update { it + 1 }
                     cancelOwnerId.value = null
                     cancellationMessage.value = null
                     if (current != null) {
@@ -277,15 +280,16 @@ fun SeerrRequestsPage(
     val cancelOwnerId by viewModel.cancelOwnerId.collectAsState()
     val cancellingId by viewModel.cancellingId.collectAsState()
     val cancellationMessage by viewModel.cancellationMessage.collectAsState()
-    var cancelCandidate by remember(cancelOwnerId) { mutableStateOf<RequestGridItem?>(null) }
-    cancelCandidate?.let { candidate ->
+    val connectionEpoch by viewModel.connectionEpoch.collectAsState()
+    var cancelCandidate by remember(connectionEpoch, cancelOwnerId) { mutableStateOf<Pair<Long, RequestGridItem>?>(null) }
+    cancelCandidate?.let { (epoch, candidate) ->
         DialogPopup(
             showDialog = true,
             title = stringResource(R.string.seerr_cancel_confirm, candidate.item.title.orEmpty()),
             dialogItems = listOf(
                 DialogItem(text = stringResource(R.string.seerr_cancel_keep), onClick = {}),
                 DialogItem(text = stringResource(R.string.seerr_cancel_own), onClick = {
-                    viewModel.cancelOwnRequest(candidate.request)
+                    viewModel.cancelOwnRequest(candidate.request, epoch)
                 }),
             ),
             onDismissRequest = { cancelCandidate = null },
@@ -367,7 +371,7 @@ fun SeerrRequestsPage(
                             if (cancelOwnerId != null && cancellingId == null &&
                                 item.request.requestedBy?.id == cancelOwnerId && item.request.status in 1..4
                             ) {
-                                cancelCandidate = item
+                                cancelCandidate = connectionEpoch to item
                             }
                         },
                         onClickPlay = { _, item ->
