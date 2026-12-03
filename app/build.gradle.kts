@@ -270,13 +270,61 @@ protobuf {
         }
     }
 }
+// CI supplies a pinned, locally cached SPDX corpus. AboutLibraries still
+// discovers the actual dependencies and keeps custom license metadata.
+val localSpdxTexts = providers.environmentVariable("HOME_MEDIA_SPDX_TEXTS")
+    .orNull?.let { file(it) }
+
 aboutLibraries {
+    if (localSpdxTexts != null) {
+        offlineMode.set(true)
+    }
     collect {
         configPath = file("config")
     }
     library {
         duplicationMode = DuplicateMode.MERGE
         duplicationRule = DuplicateRule.SIMPLE
+    }
+}
+
+if (localSpdxTexts != null) {
+    val licenseTextDirectory = localSpdxTexts
+    tasks.withType<com.mikepenz.aboutlibraries.plugin.AboutLibrariesTask>().configureEach {
+        inputs.dir(licenseTextDirectory)
+        doLast {
+            val reports = outputs.files.files.flatMap { output ->
+                if (output.isDirectory) output.walkTopDown().filter { it.isFile }.toList()
+                else listOf(output)
+            }.distinct().filter { it.name == "aboutlibraries.json" && it.isFile }
+            check(reports.isNotEmpty()) { "AboutLibraries output missing: ${outputs.files.files}" }
+            reports.forEach { report ->
+                @Suppress("UNCHECKED_CAST")
+                val data = groovy.json.JsonSlurper().parse(report) as MutableMap<String, Any?>
+                @Suppress("UNCHECKED_CAST")
+                val licenses = data["licenses"] as Map<String, MutableMap<String, Any?>>
+                var restored = 0
+                val unresolved = mutableListOf<String>()
+                licenses.forEach { (key, entry) ->
+                    if ((entry["content"] as? String).isNullOrBlank()) {
+                        val id = (entry["spdxId"] as? String) ?: key
+                        val safeId = id.matches(Regex("[A-Za-z0-9.+-]+"))
+                        val text = if (safeId) licenseTextDirectory.resolve("$id.txt") else null
+                        if (text?.isFile == true && text.length() > 0) {
+                            entry["content"] = text.readText()
+                            restored++
+                        } else {
+                            unresolved.add(id)
+                        }
+                    }
+                }
+                report.writeText(groovy.json.JsonOutput.toJson(data))
+                logger.lifecycle("Local SPDX: restored $restored of ${licenses.size} license texts")
+                if (unresolved.isNotEmpty()) {
+                    logger.warn("License texts requiring manual review: ${unresolved.joinToString()}")
+                }
+            }
+        }
     }
 }
 
