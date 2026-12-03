@@ -99,7 +99,7 @@ class ExtrasServiceTest {
                         BaseItemDto(
                             id = UUID.randomUUID(),
                             type = BaseItemKind.VIDEO,
-                            extraType = ExtraType.CLIP,
+                            extraType = ExtraType.SCENE,
                         )
                     }
 
@@ -113,7 +113,7 @@ class ExtrasServiceTest {
             }
             val extrasIds = extras.flatMap { (it as ExtrasItem.Group).items.map { it.id } }.toSet()
             Assert.assertEquals(extrasDtos.map { it.id }.toSet(), extrasIds)
-            Assert.assertEquals(extras[0].type, ExtraType.CLIP)
+            Assert.assertEquals(extras[0].type, ExtraType.SCENE)
             Assert.assertEquals(extras[1].type, ExtraType.INTERVIEW)
         }
 
@@ -130,7 +130,7 @@ class ExtrasServiceTest {
                     BaseItemDto(
                         id = UUID.randomUUID(),
                         type = BaseItemKind.VIDEO,
-                        extraType = ExtraType.CLIP,
+                        extraType = ExtraType.SCENE,
                     ),
                 )
 
@@ -144,7 +144,7 @@ class ExtrasServiceTest {
             }
             val extrasIds = extras.map { (it as ExtrasItem.Single).item.id }.toSet()
             Assert.assertEquals(extrasDtos.map { it.id }.toSet(), extrasIds)
-            Assert.assertEquals(extras[0].type, ExtraType.CLIP)
+            Assert.assertEquals(extras[0].type, ExtraType.SCENE)
             Assert.assertEquals(extras[1].type, ExtraType.INTERVIEW)
         }
 
@@ -156,7 +156,7 @@ class ExtrasServiceTest {
                     BaseItemDto(
                         id = UUID.randomUUID(),
                         type = BaseItemKind.VIDEO,
-                        extraType = ExtraType.CLIP,
+                        extraType = ExtraType.SCENE,
                     ),
                 ) +
                     List(3) {
@@ -177,7 +177,24 @@ class ExtrasServiceTest {
 
             val extrasIds = listOf((extras[0] as ExtrasItem.Single).item.id) + (extras[1] as ExtrasItem.Group).items.map { it.id }
             Assert.assertEquals(extrasDtos.map { it.id }, extrasIds)
-            Assert.assertEquals(extras[0].type, ExtraType.CLIP)
+            Assert.assertEquals(extras[0].type, ExtraType.SCENE)
             Assert.assertEquals(extras[1].type, ExtraType.INTERVIEW)
         }
+    @Test
+    fun `Hide promotional extras but preserve other features`() =
+        runTest {
+            val types = listOf(ExtraType.TRAILER, ExtraType.CLIP, ExtraType.SAMPLE, ExtraType.FEATURETTE, ExtraType.INTERVIEW)
+            val dtos = types.map {
+                BaseItemDto(
+                    id = UUID.randomUUID(),
+                    type = BaseItemKind.VIDEO,
+                    extraType = it,
+                )
+            }
+            coEvery { mocklibraryApi.getSpecialFeatures(any(), any()) } returns successResponse(dtos)
+            val extras = extrasService.getExtras(UUID.randomUUID())
+            Assert.assertEquals(1, extras.size)
+            Assert.assertEquals(ExtraType.INTERVIEW, extras.single().type)
+        }
+
 }
