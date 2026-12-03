@@ -1,0 +1,5 @@
+# Home-media differential APK updates
+
+HMDIFF01 is a byte-for-byte reconstruction format, not a split APK or a replacement for Android's package installer. The patch starts with ASCII HMDIFF01 and an unsigned-in-practice 64-bit target length (big endian). Records are 0 + signed positive 32-bit length + literal bytes, or 1 + nonnegative 64-bit base offset + positive 32-bit length. Records end exactly at target length; trailing bytes are rejected. The maximum output is 512 MiB.
+
+A release manifest identifies target version code, APK size and SHA-256, and optional patches by exact base APK SHA-256. A patch is used only for the matching installed monolithic APK, when smaller than the full target. The output must match the published target digest, application ID, version and signing certificate. Android performs normal installation/signature checks. Failed or unavailable patches fall back to the full APK; cancelled transfers do not install. The full APK remains available for first installation and older clients. Updates are user initiated.

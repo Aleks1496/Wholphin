@@ -25,6 +25,8 @@ import com.github.damontecres.wholphin.util.Version
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -56,6 +58,8 @@ class UpdateChecker
         @param:ApplicationContext private val context: Context,
         @param:StandardOkHttpClient private val okHttpClient: OkHttpClient,
     ) {
+        private val homeMediaUpdateLock = Mutex()
+
         companion object {
             const val ASSET_NAME = "Wholphin"
             const val APK_NAME = "$ASSET_NAME.apk"
@@ -200,6 +204,12 @@ class UpdateChecker
             callback: DownloadCallback,
         ) {
             withContext(WholphinDispatchers.IO) {
+                if (HomeMediaUpdater.supports(context, release)) {
+                    homeMediaUpdateLock.withLock {
+                        HomeMediaUpdater(context, okHttpClient).install(release, callback)
+                    }
+                    return@withContext
+                }
                 cleanup()
                 val request =
                     Request
