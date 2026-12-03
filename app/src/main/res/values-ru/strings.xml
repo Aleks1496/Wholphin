@@ -826,4 +826,5 @@
     <string name="seerr_cancel_busy">Удаление заявки…</string>
     <string name="seerr_cancel_success">Заявка удалена</string>
     <string name="seerr_cancel_failed">Не удалось безопасно удалить заявку. Может потребоваться проверка администратором.</string>
+    <string name="seerr_requests_metadata_unavailable">Некоторые названия или постеры временно недоступны. Статусы заявок обновляются.</string>
 </resources>

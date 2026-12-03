@@ -1013,4 +1013,5 @@
     <string name="seerr_cancel_busy">Cancelling request…</string>
     <string name="seerr_cancel_success">Request cancelled</string>
     <string name="seerr_cancel_failed">Cancellation could not be completed safely. Administrator review may be needed.</string>
+    <string name="seerr_requests_metadata_unavailable">Some titles or posters are temporarily unavailable. Request status is still updated.</string>
 </resources>

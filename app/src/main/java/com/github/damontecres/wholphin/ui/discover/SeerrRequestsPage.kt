@@ -27,6 +27,7 @@ import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.api.seerr.model.MediaRequest
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrItemType
+import com.github.damontecres.wholphin.data.model.SeerrAvailability
 import com.github.damontecres.wholphin.data.model.SeerrQueueProgress
 import com.github.damontecres.wholphin.data.model.SeerrRequestPhase
 import com.github.damontecres.wholphin.data.model.SeerrRequestProgress
@@ -175,28 +176,33 @@ class SeerrRequestsViewModel
                                 val tmdbId = request.media?.tmdbId ?: return@mapNotNull null
                                 async {
                                     semaphore.withPermit {
-                                        val old = previous[request.id]
+                                        val type = SeerrItemType.fromString(request.type)
+                                        if (type != SeerrItemType.MOVIE && type != SeerrItemType.TV) return@withPermit null
+                                        val old = previous[request.id]?.takeIf {
+                                            it.item.id == tmdbId && it.item.type == type
+                                        }
+                                        val now = System.currentTimeMillis()
                                         val unchanged =
                                             old != null &&
-                                                (System.currentTimeMillis() - old.metadataFetchedAt) in 0L until 3_600_000L &&
+                                                !old.metadataFailed &&
+                                                (now - old.metadataFetchedAt) in 0L until 3_600_000L &&
                                                 old.request.status == request.status &&
-                                                old.request.type == request.type &&
-                                                old.request.media?.tmdbId == tmdbId &&
                                                 old.request.media?.status == request.media?.status &&
                                                 old.request.media?.status4k == request.media?.status4k &&
                                                 old.request.media?.jellyfinMediaId == request.media?.jellyfinMediaId &&
                                                 old.request.media?.jellyfinMediaId4k == request.media?.jellyfinMediaId4k
-                                        var homeRelease = old?.releaseWindow?.homeRelease
-                                        val item =
-                                            if (unchanged) {
-                                                old?.item
-                                            } else {
-                                                when (SeerrItemType.fromString(request.type)) {
+                                        val coolingDown = old != null && old.metadataFailed &&
+                                            (now - old.metadataFetchedAt) in 0L until 30_000L
+                                        if (unchanged || coolingDown) {
+                                            return@withPermit old!!.copy(request = request)
+                                        }
+                                        try {
+                                            var homeRelease = old?.releaseWindow?.homeRelease
+                                            val item =
+                                                when (type) {
                                                     SeerrItemType.MOVIE ->
                                                         api.moviesApi.movieMovieIdGet(movieId = tmdbId)
                                                             .let { movie ->
-                                                                // TMDB release types 4 and 5: digital and physical.
-                                                                // Earliest known home release across regions, not a local availability guarantee.
                                                                 homeRelease = movie.releases?.results.orEmpty()
                                                                     .flatMap { it.releaseDates.orEmpty() }
                                                                     .filter { it.type == 4 || it.type == 5 }
@@ -209,13 +215,31 @@ class SeerrRequestsViewModel
                                                         api.tvApi.tvTvIdGet(tvId = tmdbId)
                                                             .let { seerrService.createDiscoverItem(it) }
 
-                                                    else -> null
+                                                    else -> error("Unsupported request type")
                                                 }
-                                            }
-                                        item?.let {
+                                            RequestGridItem(request, item, SeerrReleaseWindow(item.releaseDate, homeRelease))
+                                        } catch (ex: CancellationException) {
+                                            throw ex
+                                        } catch (ex: Exception) {
+                                            // Metadata is optional: never discard the authoritative request or its progress.
+                                            Timber.w("Request metadata unavailable for TMDB %s: %s", tmdbId, ex.javaClass.simpleName)
+                                            val item = old?.item ?: DiscoverItem(
+                                                id = tmdbId,
+                                                type = type,
+                                                title = "TMDB #$tmdbId",
+                                                subtitle = null,
+                                                overview = null,
+                                                availability = SeerrAvailability.from(request.media?.status)
+                                                    ?: SeerrAvailability.UNKNOWN,
+                                                releaseDate = null,
+                                                posterUrl = null,
+                                                backDropUrl = null,
+                                                logoUrl = null,
+                                                jellyfinItemId = null,
+                                            )
                                             RequestGridItem(
-                                                request, it, SeerrReleaseWindow(it.releaseDate, homeRelease),
-                                                if (unchanged) old!!.metadataFetchedAt else System.currentTimeMillis(),
+                                                request, item, old?.releaseWindow,
+                                                metadataFailed = true,
                                             )
                                         }
                                     }
@@ -263,6 +287,7 @@ data class RequestGridItem(
     val item: DiscoverItem,
     val releaseWindow: SeerrReleaseWindow? = null,
     val metadataFetchedAt: Long = System.currentTimeMillis(),
+    val metadataFailed: Boolean = false,
 ) : CardGridItem {
     override val gridId: String = request.id.toString()
     override val playable: Boolean = false
@@ -339,6 +364,12 @@ fun SeerrRequestsPage(
                 }
                 cancellationMessage?.let { message ->
                     Text(text = stringResource(message))
+                }
+                if (state.data.any { it.metadataFailed }) {
+                    Text(
+                        text = stringResource(R.string.seerr_requests_metadata_unavailable),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
                 if (uiState.refreshFailed) {
                     Text(
