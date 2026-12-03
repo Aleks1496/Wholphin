@@ -125,7 +125,7 @@ class SeerrRequestsViewModel
                                         val old = previous[request.id]
                                         val unchanged =
                                             old != null &&
-                                                System.currentTimeMillis() - old.metadataFetchedAt in 0 until 3_600_000L &&
+                                                (System.currentTimeMillis() - old.metadataFetchedAt) in 0L until 3_600_000L &&
                                                 old.request.status == request.status &&
                                                 old.request.type == request.type &&
                                                 old.request.media?.tmdbId == tmdbId &&
