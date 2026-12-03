@@ -14,7 +14,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -23,6 +26,7 @@ import com.github.damontecres.wholphin.api.seerr.model.MediaRequest
 import com.github.damontecres.wholphin.data.model.DiscoverItem
 import com.github.damontecres.wholphin.data.model.SeerrItemType
 import com.github.damontecres.wholphin.services.BackdropService
+import com.github.damontecres.wholphin.services.CurrentSeerr
 import com.github.damontecres.wholphin.services.NavigationManager
 import com.github.damontecres.wholphin.services.SeerrServerRepository
 import com.github.damontecres.wholphin.services.SeerrService
@@ -37,13 +41,18 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import com.github.damontecres.wholphin.util.DataLoadingState
 import com.github.damontecres.wholphin.util.WholphinDispatchers
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import timber.log.Timber
@@ -60,63 +69,98 @@ class SeerrRequestsViewModel
     ) : ViewModel() {
         val state = MutableStateFlow(SeerrRequestsState.EMPTY)
 
+        private var lastConnection: CurrentSeerr? = null
+
         init {
             viewModelScope.launchIO {
                 backdropService.clearBackdrop()
             }
-            seerrServerRepository.connection
-                .onEach { user ->
-                    state.update { it.copy(requests = DataLoadingState.Loading) }
-                    if (user != null) {
+        }
+
+        // Called only while the Requests tab is composed and its lifecycle is resumed.
+        suspend fun observeRequests() {
+            combine(seerrServerRepository.current, seerrService.requestRevision) { current, revision ->
+                current to revision
+            }.collectLatest { (current, _) ->
+                if (current != lastConnection) {
+                    state.value = SeerrRequestsState.EMPTY
+                    lastConnection = current
+                }
+                if (current == null) {
+                    state.value = SeerrRequestsState.EMPTY
+                    return@collectLatest
+                }
+                while (true) {
+                    refreshRequests()
+                    delay(if (state.value.refreshFailed) 60_000L else 30_000L)
+                }
+            }
+        }
+
+        private suspend fun refreshRequests() {
+            val previous =
+                (state.value.requests as? DataLoadingState.Success<List<RequestGridItem>>)
+                    ?.data.orEmpty().associateBy { it.request.id }
+            if (state.value.requests !is DataLoadingState.Success<*>) {
+                state.update { it.copy(requests = DataLoadingState.Loading) }
+            }
+            try {
+                val results =
+                    withContext(WholphinDispatchers.IO) {
+                        val api = seerrService.api
                         val semaphore = Semaphore(3)
-                        val mediaRequests =
-                            seerrService.api.requestApi
-                                .requestGet()
-                                .results
-                                .orEmpty()
-                        val requests =
+                        val mediaRequests = api.requestApi.requestGet().results.orEmpty()
+                        coroutineScope {
                             mediaRequests.mapNotNull { request ->
-                                if (request.media?.tmdbId != null) {
-                                    viewModelScope.async(WholphinDispatchers.IO) {
-                                        semaphore.withPermit {
-                                            val type = SeerrItemType.fromString(request.type)
-                                            when (type) {
-                                                SeerrItemType.MOVIE -> {
-                                                    seerrService.api.moviesApi
-                                                        .movieMovieIdGet(
-                                                            movieId = request.media.tmdbId,
-                                                        ).let { seerrService.createDiscoverItem(it) }
-                                                }
+                                val tmdbId = request.media?.tmdbId ?: return@mapNotNull null
+                                async {
+                                    semaphore.withPermit {
+                                        val old = previous[request.id]
+                                        val unchanged =
+                                            old != null &&
+                                                old.request.status == request.status &&
+                                                old.request.type == request.type &&
+                                                old.request.media?.tmdbId == tmdbId &&
+                                                old.request.media?.status == request.media?.status &&
+                                                old.request.media?.jellyfinMediaId == request.media?.jellyfinMediaId &&
+                                                old.request.media?.jellyfinMediaId4k == request.media?.jellyfinMediaId4k
+                                        val item =
+                                            if (unchanged) {
+                                                old?.item
+                                            } else {
+                                                when (SeerrItemType.fromString(request.type)) {
+                                                    SeerrItemType.MOVIE ->
+                                                        api.moviesApi.movieMovieIdGet(movieId = tmdbId)
+                                                            .let { seerrService.createDiscoverItem(it) }
 
-                                                SeerrItemType.TV -> {
-                                                    seerrService.api.tvApi
-                                                        .tvTvIdGet(tvId = request.media.tmdbId)
-                                                        .let { seerrService.createDiscoverItem(it) }
-                                                }
+                                                    SeerrItemType.TV ->
+                                                        api.tvApi.tvTvIdGet(tvId = tmdbId)
+                                                            .let { seerrService.createDiscoverItem(it) }
 
-                                                SeerrItemType.PERSON -> {
-                                                    null
+                                                    else -> null
                                                 }
-
-                                                SeerrItemType.UNKNOWN -> {
-                                                    null
-                                                }
-                                            }?.let { RequestGridItem(request, it) }
-                                        }
+                                            }
+                                        item?.let { RequestGridItem(request, it) }
                                     }
-                                } else {
-                                    Timber.v("No TMDB ID for request %s", request.id)
-                                    null
                                 }
-                            }
-                        val results = requests.awaitAll().filterNotNull()
-
-                        state.update { it.copy(requests = DataLoadingState.Success(results)) }
+                            }.awaitAll().filterNotNull()
+                        }
                     }
-                }.catch { ex ->
-                    Timber.e(ex, "Error fetching requests")
-                    state.update { it.copy(requests = DataLoadingState.Error(ex)) }
-                }.launchIn(viewModelScope)
+                currentCoroutineContext().ensureActive()
+                state.value = SeerrRequestsState(DataLoadingState.Success(results))
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                currentCoroutineContext().ensureActive()
+                Timber.e(ex, "Error fetching requests")
+                state.update {
+                    if (it.requests is DataLoadingState.Success<*>) {
+                        it.copy(refreshFailed = true)
+                    } else {
+                        SeerrRequestsState(DataLoadingState.Error(ex), refreshFailed = true)
+                    }
+                }
+            }
         }
 
         fun updateBackdrop(item: DiscoverItem?) {
@@ -130,6 +174,7 @@ class SeerrRequestsViewModel
 
 data class SeerrRequestsState(
     val requests: DataLoadingState<List<RequestGridItem>>,
+    val refreshFailed: Boolean = false,
 ) {
     companion object {
         val EMPTY = SeerrRequestsState(DataLoadingState.Pending)
@@ -152,10 +197,16 @@ fun SeerrRequestsPage(
     modifier: Modifier = Modifier,
     viewModel: SeerrRequestsViewModel = hiltViewModel(),
 ) {
-    val state by viewModel.state.collectAsState(SeerrRequestsState.EMPTY)
+    val uiState by viewModel.state.collectAsState(SeerrRequestsState.EMPTY)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.observeRequests()
+        }
+    }
     val columns = 6
 
-    when (val state = state.requests) {
+    when (val state = uiState.requests) {
         is DataLoadingState.Error -> {
             ErrorMessage(state.message, state.exception, modifier.focusable())
         }
@@ -176,6 +227,12 @@ fun SeerrRequestsPage(
                 }
             }
             Column(modifier = modifier) {
+                if (uiState.refreshFailed) {
+                    Text(
+                        text = stringResource(R.string.seerr_requests_refresh_failed),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
 //                Text(
 //                    text = stringResource(R.string.request),
 //                    style = MaterialTheme.typography.displaySmall,

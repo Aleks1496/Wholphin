@@ -23,8 +23,11 @@ import com.github.damontecres.wholphin.ui.detail.discover.SeerrRootFolder
 import com.github.damontecres.wholphin.ui.formatBytes
 import com.github.damontecres.wholphin.ui.isNotNullOrBlank
 import com.github.damontecres.wholphin.ui.toLocalDate
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.update
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.ImageType
 import org.jellyfin.sdk.model.serializer.toUUIDOrNull
@@ -50,6 +53,13 @@ class SeerrService
         val api: SeerrApiClient get() = seerApi.api
 
         val active get() = seerrServerRepository.active
+
+        private val _requestRevision = MutableStateFlow(0L)
+        val requestRevision = _requestRevision.asStateFlow()
+
+        fun markRequestsChanged() {
+            _requestRevision.update { it + 1 }
+        }
 
         suspend fun search(
             query: String,

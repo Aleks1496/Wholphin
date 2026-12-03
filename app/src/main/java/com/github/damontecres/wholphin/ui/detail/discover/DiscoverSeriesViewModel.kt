@@ -410,6 +410,7 @@ class DiscoverSeriesViewModel
                                 ),
                             )
                         }
+                        seerrService.markRequestsChanged()
                     } catch (ex: CancellationException) {
                         throw ex
                     } catch (ex: Exception) {
@@ -431,6 +432,7 @@ class DiscoverSeriesViewModel
                     // TODO handle multiple requests? Or just delete self's request?
                     try {
                         seerrService.api.requestApi.requestRequestIdDelete(it.id.toString())
+                        seerrService.markRequestsChanged()
                     } catch (ex: CancellationException) {
                         throw ex
                     } catch (ex: Exception) {

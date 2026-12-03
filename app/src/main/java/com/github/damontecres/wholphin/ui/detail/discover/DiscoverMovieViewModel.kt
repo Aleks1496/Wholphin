@@ -210,6 +210,7 @@ class DiscoverMovieViewModel
                         )
                     Timber.v("postRequest=%s", postRequest)
                     seerrService.api.requestApi.requestPost(postRequest)
+                    seerrService.markRequestsChanged()
                 } catch (ex: CancellationException) {
                     throw ex
                 } catch (ex: Exception) {
@@ -227,6 +228,7 @@ class DiscoverMovieViewModel
                     // TODO handle multiple requests? Or just delete self's request?
                     try {
                         seerrService.api.requestApi.requestRequestIdDelete(it.id.toString())
+                        seerrService.markRequestsChanged()
                     } catch (ex: kotlinx.coroutines.CancellationException) {
                         throw ex
                     } catch (ex: Exception) {

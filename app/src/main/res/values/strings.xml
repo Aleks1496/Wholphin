@@ -510,6 +510,7 @@
 
     <string name="discover">Discover</string>
     <string name="request">Request</string>
+    <string name="seerr_requests_refresh_failed">Could not refresh requests. Showing the last known list.</string>
     <string name="pending">Pending</string>
     <string name="seerr_integration">Seerr integration</string>
     <string name="remove_seerr_server">Remove Seerr Server</string>
