@@ -712,6 +712,8 @@ components:
           type: boolean
         cacheImages:
           type: boolean
+        homeMediaArtwork:
+          type: boolean
     MovieResult:
       type: object
       required:

@@ -237,6 +237,32 @@ class SeerrService
             }
         }
 
+        /**
+         * Opt-in to our server-side poster fallback only when the connected Seerr
+         * advertises it. Existing Jellyfin images and stock Seerr stay unchanged.
+         */
+        suspend fun createPosterUrl(
+            type: SeerrItemType,
+            tmdbId: Int?,
+            path: String?,
+            mediaInfo: MediaInfo?,
+        ): String? {
+            if (mediaInfo?.jellyfinId != null) {
+                return createImageUrl(ImageType.PRIMARY, path, mediaInfo)
+            }
+            val current = seerrServerRepository.current.firstOrNull()
+            val local = current?.let {
+                homeMediaPosterUrl(
+                    it.server.url,
+                    it.serverConfig.homeMediaArtwork == true,
+                    type,
+                    tmdbId,
+                    path,
+                )
+            }
+            return local ?: createImageUrl(ImageType.PRIMARY, path, mediaInfo)
+        }
+
         suspend fun getProfilesAndFolders(type: SeerrItemType): SeerrRequestData {
             var result = SeerrRequestData()
             val current = seerrServerRepository.current.firstOrNull()
@@ -380,7 +406,7 @@ class SeerrService
                     SeerrAvailability.from(movie.mediaInfo?.status)
                         ?: SeerrAvailability.UNKNOWN,
                 releaseDate = toLocalDate(movie.releaseDate),
-                posterUrl = createImageUrl(ImageType.PRIMARY, movie.posterPath, movie.mediaInfo),
+                posterUrl = createPosterUrl(SeerrItemType.MOVIE, movie.id, movie.posterPath, movie.mediaInfo),
                 backDropUrl = createImageUrl(ImageType.BACKDROP, movie.backdropPath, movie.mediaInfo),
                 logoUrl = createImageUrl(ImageType.LOGO, null, movie.mediaInfo),
                 jellyfinItemId = movie.mediaInfo?.jellyfinId,
@@ -397,7 +423,7 @@ class SeerrService
                     SeerrAvailability.from(movie.mediaInfo?.status)
                         ?: SeerrAvailability.UNKNOWN,
                 releaseDate = toLocalDate(movie.releaseDate),
-                posterUrl = createImageUrl(ImageType.PRIMARY, movie.posterPath, movie.mediaInfo),
+                posterUrl = createPosterUrl(SeerrItemType.MOVIE, movie.id, movie.posterPath, movie.mediaInfo),
                 backDropUrl = createImageUrl(ImageType.BACKDROP, movie.backdropPath, movie.mediaInfo),
                 logoUrl = createImageUrl(ImageType.LOGO, null, movie.mediaInfo),
                 jellyfinItemId = movie.mediaInfo?.jellyfinId,
@@ -414,7 +440,7 @@ class SeerrService
                     SeerrAvailability.from(tv.mediaInfo?.status)
                         ?: SeerrAvailability.UNKNOWN,
                 releaseDate = toLocalDate(tv.firstAirDate),
-                posterUrl = createImageUrl(ImageType.PRIMARY, tv.posterPath, tv.mediaInfo),
+                posterUrl = createPosterUrl(SeerrItemType.TV, tv.id, tv.posterPath, tv.mediaInfo),
                 backDropUrl = createImageUrl(ImageType.BACKDROP, tv.backdropPath, tv.mediaInfo),
                 logoUrl = createImageUrl(ImageType.LOGO, null, tv.mediaInfo),
                 jellyfinItemId = tv.mediaInfo?.jellyfinId,
@@ -431,7 +457,7 @@ class SeerrService
                     SeerrAvailability.from(tv.mediaInfo?.status)
                         ?: SeerrAvailability.UNKNOWN,
                 releaseDate = toLocalDate(tv.firstAirDate),
-                posterUrl = createImageUrl(ImageType.PRIMARY, tv.posterPath, tv.mediaInfo),
+                posterUrl = createPosterUrl(SeerrItemType.TV, tv.id, tv.posterPath, tv.mediaInfo),
                 backDropUrl = createImageUrl(ImageType.BACKDROP, tv.backdropPath, tv.mediaInfo),
                 logoUrl = createImageUrl(ImageType.LOGO, null, tv.mediaInfo),
                 jellyfinItemId = tv.mediaInfo?.jellyfinId,
@@ -448,7 +474,7 @@ class SeerrService
                     SeerrAvailability.from(search.mediaInfo?.status)
                         ?: SeerrAvailability.UNKNOWN,
                 releaseDate = toLocalDate(search.releaseDate ?: search.firstAirDate),
-                posterUrl = createImageUrl(ImageType.PRIMARY, search.posterPath, search.mediaInfo),
+                posterUrl = createPosterUrl(SeerrItemType.fromString(search.mediaType), search.id, search.posterPath, search.mediaInfo),
                 backDropUrl = createImageUrl(ImageType.BACKDROP, search.backdropPath, search.mediaInfo),
                 logoUrl = createImageUrl(ImageType.LOGO, null, search.mediaInfo),
                 jellyfinItemId = search.mediaInfo?.jellyfinId,
@@ -466,8 +492,9 @@ class SeerrService
                         ?: SeerrAvailability.UNKNOWN,
                 releaseDate = toLocalDate(credit.releaseDate ?: credit.firstAirDate),
                 posterUrl =
-                    createImageUrl(
-                        ImageType.PRIMARY,
+                    createPosterUrl(
+                        SeerrItemType.fromString(credit.mediaType, SeerrItemType.PERSON),
+                        credit.id,
                         credit.posterPath ?: credit.profilePath,
                         credit.mediaInfo,
                     ),
@@ -493,8 +520,9 @@ class SeerrService
                         ?: SeerrAvailability.UNKNOWN,
                 releaseDate = toLocalDate(credit.releaseDate ?: credit.firstAirDate),
                 posterUrl =
-                    createImageUrl(
-                        ImageType.PRIMARY,
+                    createPosterUrl(
+                        SeerrItemType.fromString(credit.mediaType, SeerrItemType.PERSON),
+                        credit.id,
                         credit.posterPath ?: credit.profilePath,
                         credit.mediaInfo,
                     ),
