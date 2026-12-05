@@ -1014,4 +1014,6 @@
     <string name="seerr_cancel_success">Request cancelled</string>
     <string name="seerr_cancel_failed">Cancellation could not be completed safely. Administrator review may be needed.</string>
     <string name="seerr_requests_metadata_unavailable">Some titles or posters are temporarily unavailable. Request status is still updated.</string>
+    <string name="force_pcm_audio">Decode audio to PCM (ExoPlayer)</string>
+    <string name="force_pcm_audio_summary">Disable encoded HDMI passthrough and audio offload for ExoPlayer so Android can mix the sound. Restart playback to apply.</string>
 </resources>
