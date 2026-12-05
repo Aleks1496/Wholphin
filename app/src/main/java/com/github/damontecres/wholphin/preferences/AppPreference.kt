@@ -1191,6 +1191,41 @@ val basicPreferences =
                 ),
         ),
         PreferenceGroup(
+            title = R.string.player_backend,
+            preferences = listOf(AppPreference.PlayerBackendPref),
+            conditionalPreferences =
+                listOf(
+                    ConditionalPreferences(
+                        { it.playbackPreferences.playerBackend == PlayerBackend.EXO_PLAYER },
+                        listOf(
+                            AppPreference.DownMixStereo,
+                            AppPreference.FfmpegPreference,
+                            AppPreference.Ac3Supported,
+                            AppPreference.ExoPlayerSettings,
+                        ),
+                    ),
+                    ConditionalPreferences(
+                        { it.playbackPreferences.playerBackend == PlayerBackend.MPV },
+                        listOf(AppPreference.MpvHardwareDecoding, AppPreference.MpvSettings),
+                    ),
+                    ConditionalPreferences(
+                        { it.playbackPreferences.playerBackend == PlayerBackend.PREFER_MPV },
+                        listOf(
+                            AppPreference.DownMixStereo,
+                            AppPreference.FfmpegPreference,
+                            AppPreference.Ac3Supported,
+                            AppPreference.MpvHardwareDecoding,
+                            AppPreference.ExoPlayerSettings,
+                            AppPreference.MpvSettings,
+                        ),
+                    ),
+                    ConditionalPreferences(
+                        { it.playbackPreferences.playerBackend == PlayerBackend.EXTERNAL_PLAYER },
+                        listOf(AppPreference.ExternalPlayerApp),
+                    ),
+                ),
+        ),
+        PreferenceGroup(
             title = R.string.next_up,
             preferences =
                 listOf(
@@ -1334,34 +1369,6 @@ val advancedPreferences =
                         AppPreference.RefreshRateSwitching,
                         AppPreference.ResolutionSwitching,
                         AppPreference.PlaybackDebugInfo,
-                    ),
-            ),
-        )
-        add(
-            PreferenceGroup(
-                title = R.string.player_backend,
-                preferences = listOf(AppPreference.PlayerBackendPref),
-                conditionalPreferences =
-                    listOf(
-                        ConditionalPreferences(
-                            { it.playbackPreferences.playerBackend == PlayerBackend.EXO_PLAYER },
-                            ExoPlayerSettings,
-                        ),
-                        ConditionalPreferences(
-                            { it.playbackPreferences.playerBackend == PlayerBackend.MPV },
-                            MpvSettings,
-                        ),
-                        ConditionalPreferences(
-                            { it.playbackPreferences.playerBackend == PlayerBackend.PREFER_MPV },
-                            listOf(
-                                AppPreference.ExoPlayerSettings,
-                                AppPreference.MpvSettings,
-                            ),
-                        ),
-                        ConditionalPreferences(
-                            { it.playbackPreferences.playerBackend == PlayerBackend.EXTERNAL_PLAYER },
-                            listOf(AppPreference.ExternalPlayerApp),
-                        ),
                     ),
             ),
         )
