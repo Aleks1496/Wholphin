@@ -414,6 +414,17 @@ sealed interface AppPreference<Pref, T> {
                 summaryOff = R.string.disabled,
             )
 
+        val ForcePcmAudio =
+            AppSwitchPreference<AppPreferences>(
+                title = R.string.force_pcm_audio,
+                defaultValue = false,
+                getter = { it.playbackPreferences.forcePcmAudio },
+                setter = { prefs, value ->
+                    prefs.updatePlaybackPreferences { forcePcmAudio = value }
+                },
+                summary = R.string.force_pcm_audio_summary,
+            )
+
         val DownMixStereo =
             AppSwitchPreference<AppPreferences>(
                 title = R.string.downmix_stereo,
@@ -1198,6 +1209,7 @@ val basicPreferences =
                     ConditionalPreferences(
                         { it.playbackPreferences.playerBackend == PlayerBackend.EXO_PLAYER },
                         listOf(
+                            AppPreference.ForcePcmAudio,
                             AppPreference.DownMixStereo,
                             AppPreference.FfmpegPreference,
                             AppPreference.Ac3Supported,
@@ -1211,6 +1223,7 @@ val basicPreferences =
                     ConditionalPreferences(
                         { it.playbackPreferences.playerBackend == PlayerBackend.PREFER_MPV },
                         listOf(
+                            AppPreference.ForcePcmAudio,
                             AppPreference.DownMixStereo,
                             AppPreference.FfmpegPreference,
                             AppPreference.Ac3Supported,
@@ -1271,6 +1284,7 @@ val basicPreferences =
 private val ExoPlayerSettings =
     listOf(
         AppPreference.FfmpegPreference,
+        AppPreference.ForcePcmAudio,
         AppPreference.DownMixStereo,
         AppPreference.Ac3Supported,
         AppPreference.AssSubtitleMode,
