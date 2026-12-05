@@ -827,4 +827,6 @@
     <string name="seerr_cancel_success">Заявка удалена</string>
     <string name="seerr_cancel_failed">Не удалось безопасно удалить заявку. Может потребоваться проверка администратором.</string>
     <string name="seerr_requests_metadata_unavailable">Некоторые названия или постеры временно недоступны. Статусы заявок обновляются.</string>
+    <string name="force_pcm_audio">Вывод звука PCM (ExoPlayer)</string>
+    <string name="force_pcm_audio_summary">Отключает прямую передачу закодированного звука через HDMI и аудиоразгрузку в ExoPlayer. Для применения перезапустите воспроизведение.</string>
 </resources>
