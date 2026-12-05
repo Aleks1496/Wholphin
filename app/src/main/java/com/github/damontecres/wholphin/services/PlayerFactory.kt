@@ -8,6 +8,8 @@ import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.ExperimentalApi
@@ -18,6 +20,9 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
+import androidx.media3.exoplayer.audio.AudioOffloadSupport
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -133,6 +138,7 @@ class PlayerFactory
                                 decodeAv1,
                                 preferDolbyVision,
                                 convertDolbyVisionProfile7,
+                                forcePcmAudio = prefs.forcePcmAudio,
                             ).setEnableDecoderFallback(true)
                                 .setExtensionRendererMode(rendererMode)
 
@@ -162,9 +168,9 @@ class PlayerFactory
                                 )
                             }
                         val disableAudioOffload =
-                            appPreferences.experimentalPreferences.get { disableAudioOffload } ?: false
+                            prefs.forcePcmAudio || (appPreferences.experimentalPreferences.get { disableAudioOffload } ?: false)
                         val tunneling =
-                            appPreferences.experimentalPreferences.get { videoTunnelingEnabled }
+                            if (prefs.forcePcmAudio) false else appPreferences.experimentalPreferences.get { videoTunnelingEnabled }
                         val trackSelector =
                             createTrackSelector(
                                 tunneling = tunneling,
@@ -314,7 +320,17 @@ class WholphinRenderersFactory(
     private val av1Enabled: Boolean,
     private val preferDolbyVisionOverHdr10Plus: Boolean = false,
     private val convertDolbyVisionProfile7: Boolean = false,
+    private val forcePcmAudio: Boolean = false,
 ) : DefaultRenderersFactory(context) {
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean,
+    ): AudioSink? {
+        val sink = super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+        return if (forcePcmAudio && sink != null) PcmOnlyAudioSink(sink) else sink
+    }
+
     @OptIn(ExperimentalApi::class)
     override fun buildVideoRenderers(
         context: Context,
@@ -392,4 +408,21 @@ class WholphinRenderersFactory(
             }
         }
     }
+}
+
+/** Reject encoded output to make Media3 select a decoder instead of HDMI passthrough. */
+@OptIn(UnstableApi::class)
+internal class PcmOnlyAudioSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+    override fun supportsFormat(format: Format): Boolean =
+        MimeTypes.AUDIO_RAW == format.sampleMimeType && super.supportsFormat(format)
+
+    override fun getFormatSupport(format: Format): Int =
+        if (MimeTypes.AUDIO_RAW == format.sampleMimeType) {
+            super.getFormatSupport(format)
+        } else {
+            AudioSink.SINK_FORMAT_UNSUPPORTED
+        }
+
+    override fun getFormatOffloadSupport(format: Format): AudioOffloadSupport =
+        AudioOffloadSupport.DEFAULT_UNSUPPORTED
 }
