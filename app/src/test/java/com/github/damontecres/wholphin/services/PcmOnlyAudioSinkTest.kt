@@ -16,9 +16,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, sdk = [30])
 class PcmOnlyAudioSinkTest {
     // A small deterministic interface fake avoids MockK/Robolectric reflective
     // interception conflicts on the JDK used by the build runner.
