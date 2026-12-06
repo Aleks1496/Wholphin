@@ -1,0 +1,110 @@
+package com.github.damontecres.wholphin.api.mediarium
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/** Native Mediarium v4 API. Independent of Seerr and its generated models.
+ * First-stage read-only integration: no download or library mutations.
+ * The caller owns the credential; do not log it or put it in a URL.
+ */
+class MediariumApi(
+    serverUrl: String,
+    private val apiKey: String,
+    httpClient: OkHttpClient = OkHttpClient(),
+) {
+    private val base = requireNotNull(serverUrl.trim().toHttpUrlOrNull()) {
+        "Enter an HTTP or HTTPS server URL"
+    }.also {
+        require(it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null) {
+            "Server URL must not contain credentials, query or fragment"
+        }
+    }
+
+    private val client = httpClient.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    internal fun request(vararg segments: String, query: String? = null, authenticated: Boolean = true): Request {
+        val url = base.newBuilder().apply {
+            if (base.encodedPath.endsWith("/")) removePathSegment(base.pathSize - 1)
+            addPathSegment("api")
+            segments.forEach { addPathSegment(it) }
+            if (query != null) addQueryParameter("q", query)
+        }.build()
+        return Request.Builder().url(url).header("Accept", "application/json").apply {
+            if (authenticated) {
+                require(apiKey.isNotBlank()) { "API key is required" }
+                header("X-Api-Key", apiKey)
+            }
+        }.build()
+    }
+
+    private suspend inline fun <reified T> get(request: Request): T =
+        withContext(Dispatchers.IO) {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw MediariumHttpException(response.code)
+                val body = response.body ?: throw IOException("Empty Mediarium response")
+                json.decodeFromString<T>(body.string())
+            }
+        }
+
+    suspend fun version(): MediariumVersion = get(request("version", authenticated = false))
+    suspend fun me(): MediariumUser = get(request("auth", "me"))
+    suspend fun search(query: String): List<MediariumTitle> {
+        require(query.isNotBlank())
+        return get(request("discover", "search", query = query.trim()))
+    }
+
+    suspend fun requests(): MediariumRequests = get(request("requests"))
+    suspend fun queue(): List<MediariumQueueItem> = get(request("queue"))
+}
+
+class MediariumHttpException(val status: Int) : IOException("Mediarium HTTP $status")
+
+@Serializable
+data class MediariumVersion(val version: String)
+
+@Serializable
+data class MediariumUser(val id: Long, val username: String, val role: String? = null)
+
+@Serializable
+data class MediariumTitle(
+    val kind: String,
+    val tmdbId: Int,
+    val title: String,
+    val year: Int = 0,
+    val inLibrary: Boolean = false,
+    val status: String? = null,
+    val posterUrl: String? = null,
+)
+
+@Serializable
+data class MediariumRequests(val requests: List<MediariumRequest>? = null, val pending: Int = 0)
+
+@Serializable
+data class MediariumRequest(val id: Long, val kind: String, val title: String, val status: String)
+
+@Serializable
+data class MediariumQueueItem(
+    val id: Long,
+    val title: String,
+    val status: String,
+    val tmdbId: Int? = null,
+    val progressPct: Double? = null,
+) {
+    val displayPercent: Int?
+        get() = progressPct?.takeIf { it.isFinite() && it in 0.0..100.0 }?.toInt()
+}
