@@ -3,15 +3,18 @@ package com.github.damontecres.wholphin.api.mediarium
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** Native Mediarium v4 API. Independent of Seerr and its generated models.
- * First-stage read-only integration: no download or library mutations.
+ * Read endpoints and explicitly confirmed title requests.
  * The caller owns the credential; do not log it or put it in a URL.
  */
 class MediariumApi(
@@ -28,6 +31,7 @@ class MediariumApi(
     }
 
     private val client = httpClient.newBuilder()
+        .retryOnConnectionFailure(false)
         .followRedirects(false)
         .followSslRedirects(false)
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -52,7 +56,7 @@ class MediariumApi(
         }.build()
     }
 
-    private suspend inline fun <reified T> get(request: Request): T =
+    private suspend inline fun <reified T> execute(request: Request): T =
         withContext(Dispatchers.IO) {
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw MediariumHttpException(response.code)
@@ -61,16 +65,48 @@ class MediariumApi(
             }
         }
 
-    suspend fun version(): MediariumVersion = get(request("version", authenticated = false))
-    suspend fun me(): MediariumUser = get(request("auth", "me"))
+    suspend fun version(): MediariumVersion = execute(request("version", authenticated = false))
+    suspend fun me(): MediariumUser = execute(request("auth", "me"))
     suspend fun search(query: String): List<MediariumTitle> {
         require(query.isNotBlank())
-        return get<List<MediariumTitle>?>(request("discover", "search", query = query.trim())).orEmpty()
+        return execute<List<MediariumTitle>?>(request("discover", "search", query = query.trim())).orEmpty()
     }
 
-    suspend fun requests(): MediariumRequests = get(request("requests"))
-    suspend fun queue(): List<MediariumQueueItem> = get<List<MediariumQueueItem>?>(request("queue")).orEmpty()
+    /** The server enforces account permissions and handles duplicate titles.
+     * Do not automatically replay a write whose result is unknown.
+     */
+    suspend fun addTitle(title: MediariumTitle): MediariumAddResult {
+        require(title.tmdbId > 0 && !title.inLibrary)
+        val endpoint = when (title.kind) {
+            "movie" -> "movies"
+            "tv" -> "series"
+            else -> throw IllegalArgumentException("Unsupported media kind")
+        }
+        val payload = MediariumAddPayload(title.tmdbId, searchNow = true)
+        val req = request(endpoint).newBuilder()
+            .post(json.encodeToString(payload).toRequestBody("application/json".toMediaType()))
+            .build()
+        return execute<MediariumAddResult>(req).also {
+            check(it.requested || (it.id ?: 0) > 0) { "Unrecognized add response" }
+        }
+    }
+
+    suspend fun requests(): MediariumRequests = execute(request("requests"))
+    suspend fun queue(): List<MediariumQueueItem> = execute<List<MediariumQueueItem>?>(request("queue")).orEmpty()
 }
+
+@Serializable
+private data class MediariumAddPayload(
+    val tmdbId: Int,
+    val searchNow: Boolean,
+)
+
+@Serializable
+data class MediariumAddResult(
+    val requested: Boolean = false,
+    val id: Long? = null,
+    val status: String? = null,
+)
 
 class MediariumHttpException(val status: Int) : IOException("Mediarium HTTP $status")
 
