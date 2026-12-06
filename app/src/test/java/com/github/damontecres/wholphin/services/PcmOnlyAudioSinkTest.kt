@@ -9,8 +9,7 @@ import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioSink
 import com.github.damontecres.wholphin.preferences.AppPreference
 import com.github.damontecres.wholphin.preferences.AppPreferences
-import io.mockk.every
-import io.mockk.mockk
+import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -21,7 +20,19 @@ import org.robolectric.RobolectricTestRunner
 @OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
 class PcmOnlyAudioSinkTest {
-    private val delegate = mockk<AudioSink>()
+    // A small deterministic interface fake avoids MockK/Robolectric reflective
+    // interception conflicts on the JDK used by the build runner.
+    private var pcmSupported = false
+    private val delegate = Proxy.newProxyInstance(
+        AudioSink::class.java.classLoader,
+        arrayOf(AudioSink::class.java),
+    ) { _, method, _ ->
+        when (method.name) {
+            "supportsFormat" -> pcmSupported
+            "getFormatSupport" -> if (pcmSupported) AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY else AudioSink.SINK_FORMAT_UNSUPPORTED
+            else -> error("Unexpected delegate call: " + method.name)
+        }
+    } as AudioSink
     private val sink = PcmOnlyAudioSink(delegate)
 
     @Test
@@ -43,8 +54,7 @@ class PcmOnlyAudioSinkTest {
                 .setChannelCount(2)
                 .setSampleRate(48000)
                 .build()
-        every { delegate.supportsFormat(format) } returns true
-        every { delegate.getFormatSupport(format) } returns AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY
+        pcmSupported = true
         assertTrue(sink.supportsFormat(format))
         assertEquals(AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY, sink.getFormatSupport(format))
     }
