@@ -212,7 +212,12 @@ data class MediariumTitle(
     val posterUrl: String? = null,
     val overview: String? = null,
     val releaseDate: String? = null,
-)
+    val progressPct: Double? = null,
+    val episodeCount: Int? = null,
+    val downloadedCount: Int? = null,
+) {
+    val displayPercent: Int? get() = progressPct?.takeIf { it.isFinite() && it in 0.0..100.0 }?.toInt()
+}
 
 @Serializable
 data class MediariumRequests(val requests: List<MediariumRequest>? = null, val pending: Int = 0)
@@ -233,4 +238,11 @@ data class MediariumQueueItem(
 }
 
 @Serializable
-data class MediariumLibraryItem(val id: Long, val kind: String, val tmdbId: Int, val title: String, val status: String)
+data class MediariumLibraryItem(
+    val id: Long, val kind: String, val tmdbId: Int, val title: String, val status: String,
+    val year: Int = 0, val posterUrl: String? = null, val overview: String? = null,
+    val progressPct: Double? = null, val episodeCount: Int? = null, val downloadedCount: Int? = null,
+) {
+    fun asTitle() = MediariumTitle(kind, tmdbId, title, year, true, status, posterUrl, overview,
+        progressPct = progressPct, episodeCount = episodeCount, downloadedCount = downloadedCount)
+}
