@@ -1,5 +1,15 @@
 package com.github.damontecres.wholphin.ui.discover
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,13 +24,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.tv.material3.Card
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
@@ -33,6 +50,9 @@ import com.github.damontecres.wholphin.ui.tryRequestFocus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import timber.log.Timber
 import javax.inject.Inject
 
 @HiltViewModel
@@ -46,6 +66,7 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
     val query = rememberTextFieldState()
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
+    val confirmFocus = remember { FocusRequester() }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
@@ -53,7 +74,7 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
     var activity by remember { mutableStateOf(emptyList<String>()) }
     var selected by remember { mutableStateOf<MediariumTitle?>(null) }
 
-    fun run(action: suspend () -> Unit) {
+    fun run(operation: String, action: suspend () -> Unit) {
         if (busy) return
         busy = true
         error = ""
@@ -64,13 +85,15 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: MediariumHttpException) {
+                Timber.w("Home catalog %s HTTP %d", operation, e.status)
                 error = when (e.status) {
                     409 -> "Уже добавлено. Проверьте активность."
                     401, 403 -> "Каталог пока недоступен для этого профиля."
                     else -> "Каталог временно недоступен. Попробуйте ещё раз."
                 }
-            } catch (_: Exception) {
-                error = "Не удалось получить ответ сервера. Проверьте активность перед повтором."
+            } catch (e: Exception) {
+                Timber.w("Home catalog %s error %s", operation, e.javaClass.simpleName)
+                error = if (operation == "add") "Не удалось подтвердить добавление. Проверьте список загрузок." else "Не удалось загрузить данные. Попробуйте ещё раз."
             } finally {
                 busy = false
             }
@@ -78,23 +101,26 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
     }
 
     LaunchedEffect(Unit) { focus.tryRequestFocus() }
+    LaunchedEffect(selected) { if (selected != null) confirmFocus.tryRequestFocus() }
 
     Column(modifier = modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Поиск фильмов и сериалов", style = MaterialTheme.typography.headlineSmall)
         EditTextBox(state = query, enabled = !busy, modifier = Modifier.focusRequester(focus))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(enabled = !busy && query.text.isNotBlank(), onClick = {
-                run {
+                run("search") {
                     selected = null
+                    results = emptyList()
                     activity = emptyList()
-                    results = api.search(query.text.toString()).filter { it.tmdbId > 0 && it.kind in setOf("movie", "tv") }
+                    results = api.search(query.text.toString()).filter { it.tmdbId > 0 && it.kind in setOf("movie", "tv") }.distinctBy { it.kind to it.tmdbId }
                     if (results.isEmpty()) message = "Ничего не найдено"
                 }
             }) { Text("Найти") }
             Button(enabled = !busy, onClick = {
-                run {
+                run("activity") {
                     selected = null
                     results = emptyList()
+                    activity = emptyList()
                     val requests = api.requests().requests.orEmpty()
                     val queue = api.queue()
                     activity = requests.map { item ->
@@ -122,14 +148,35 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
             }) { Text("Загрузки") }
         }
         selected?.let { title ->
-            Text("Добавить «${title.title}»?")
+            Text("Добавить «${title.title}»?", style = MaterialTheme.typography.titleLarge)
+            title.overview?.takeIf { it.isNotBlank() }?.let {
+                Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(enabled = !busy, onClick = {
-                    run {
-                        selected = null
-                        val added = api.addTitle(title)
-                        results = results.map { if (it.kind == title.kind && it.tmdbId == title.tmdbId) it.copy(inLibrary = true) else it }
-                        message = if (added.requested) "Заявка принята" else "Добавлено в очередь обработки"
+                Button(modifier = Modifier.focusRequester(confirmFocus), enabled = !busy, onClick = {
+                    run("add") {
+                        // Do not automatically replay a write whose result is unknown.
+                        try {
+                            api.addTitle(title)
+                            results = results.map { if (it.kind == title.kind && it.tmdbId == title.tmdbId) it.copy(inLibrary = true) else it }
+                            message = "Добавлено. Проверяйте состояние в разделе загрузок."
+                            selected = null
+                        } catch (e: MediariumHttpException) {
+                            if (e.status != 409) throw e
+                            results = results.map { if (it.kind == title.kind && it.tmdbId == title.tmdbId) it.copy(inLibrary = true) else it }
+                            selected = null
+                            message = "Уже добавлено."
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            selected = null
+                            // Reconcile without issuing a second write.
+                            val refreshed = try { api.search(title.title) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { emptyList() }
+                            if (refreshed.any { it.kind == title.kind && it.tmdbId == title.tmdbId && it.inLibrary }) {
+                                results = results.map { if (it.kind == title.kind && it.tmdbId == title.tmdbId) it.copy(inLibrary = true) else it }
+                                message = "Добавление подтверждено сервером."
+                            } else throw e
+                        }
                     }
                 }) { Text("Добавить") }
                 Button(enabled = !busy, onClick = { selected = null }) { Text("Отмена") }
@@ -138,13 +185,61 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
         if (busy) Text("Загрузка…")
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (message.isNotBlank()) Text(message)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(results, key = { "${it.kind}-${it.tmdbId}" }) { title ->
-                Button(enabled = !busy && selected == null && !title.inLibrary, onClick = { selected = title }) {
-                    Text("${title.title} (${title.year})" + if (title.inLibrary) " · Уже добавлено" else "")
+        if (selected == null && results.isNotEmpty()) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(124.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                items(results, key = { "${it.kind}-${it.tmdbId}" }) { title ->
+                    HomeMediaPosterCard(api, title) {
+                        if (!busy && !title.inLibrary) selected = title
+                    }
                 }
             }
-            items(activity) { Text(it) }
+        } else if (selected == null) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(activity) { Text(it) }
+            }
         }
+    }
+}
+
+
+@Composable
+private fun HomeMediaPosterCard(api: MediariumApi, title: MediariumTitle, onClick: () -> Unit) {
+    val image by produceState<ImageBitmap?>(null, api, title.posterUrl) {
+        value = null
+        try {
+            val bytes = api.poster(title.posterUrl)
+            value = bytes?.let {
+                withContext(Dispatchers.IO) {
+                    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(it, 0, it.size, options)
+                    if (options.outWidth !in 1..1024 || options.outHeight !in 1..1536) null
+                    else BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Missing artwork never blocks the catalogue.
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Card(onClick = onClick, modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f)) {
+            Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                val poster = image
+                if (poster != null) {
+                    Image(bitmap = poster, contentDescription = title.title, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                } else {
+                    Text(title.title, modifier = Modifier.padding(8.dp), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Text(title.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        Text((if (title.year > 0) title.year.toString() + " · " else "") + if (title.inLibrary) "Добавлено" else if (title.kind == "movie") "Фильм" else "Сериал", style = MaterialTheme.typography.bodySmall)
     }
 }
