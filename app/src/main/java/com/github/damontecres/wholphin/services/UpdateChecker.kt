@@ -171,7 +171,7 @@ class UpdateChecker
                     val downloadUrl =
                         result.jsonObject["assets"]
                             ?.jsonArray
-                            ?.let { assets -> getDownloadUrl(assets, BuildConfig.DEBUG) }
+                            ?.let { assets -> getDownloadUrl(assets, BuildConfig.DEBUG, homeMedia = context.packageName == HomeMediaUpdater.PACKAGE) }
                     Timber.v("version=$version, downloadUrl=$downloadUrl")
                     if (version != null) {
                         val notes =
@@ -210,11 +210,12 @@ class UpdateChecker
                     }
                     return@withContext
                 }
+                val downloadUrl = release.downloadUrl ?: throw java.io.IOException("No compatible APK in this release")
                 cleanup()
                 val request =
                     Request
                         .Builder()
-                        .url(release.downloadUrl!!)
+                        .url(downloadUrl)
                         .get()
                         .build()
                 okHttpClient.newCall(request).execute().use {
@@ -415,11 +416,14 @@ fun getDownloadUrl(
     assets: JsonArray,
     debug: Boolean,
     supportedABIs: List<String> = Build.SUPPORTED_ABIS.toList(),
+    homeMedia: Boolean = false,
 ): String? {
     val abiSuffix = supportedABIs.firstOrNull().let { if (it != null) "-$it" else "" }
     val releaseSuffix = if (debug) "-debug" else "-release"
     val preferredNames =
         buildList {
+            // Home-media preserves this legacy asset name even for signed release builds.
+            if (homeMedia) add("$ASSET_NAME-debug.apk")
             add("$ASSET_NAME${releaseSuffix}$abiSuffix.apk")
             add("$ASSET_NAME$releaseSuffix.apk")
             if (!debug) {
