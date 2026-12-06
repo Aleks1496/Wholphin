@@ -32,6 +32,13 @@ class TestUpdateChecker {
     }
 
     @Test
+    fun `Home-media release selects canonical asset even in release mode`() {
+        val assets = Json.parseToJsonElement("""[{"name":"Wholphin-debug.apk","browser_download_url":"https://github.com/Aleks1496/Wholphin/releases/download/v0.1.31/Wholphin-debug.apk"},{"name":"Wholphin-release.apk","browser_download_url":"https://github.com/Aleks1496/Wholphin/releases/download/v0.1.31/Wholphin-release.apk"}]""").jsonArray
+        Assert.assertEquals("https://github.com/Aleks1496/Wholphin/releases/download/v0.1.31/Wholphin-debug.apk", getDownloadUrl(assets, false, listOf("arm64-v8a"), homeMedia = true))
+        Assert.assertEquals("https://github.com/Aleks1496/Wholphin/releases/download/v0.1.31/Wholphin-release.apk", getDownloadUrl(assets, false, listOf("arm64-v8a")))
+    }
+
+    @Test
     fun `Release chooses release`() {
         val url = getDownloadUrl(assetsJson, false, listOf())
         Assert.assertEquals("https://github.com/damontecres/Wholphin/releases/download/develop/Wholphin-release.apk", url)
