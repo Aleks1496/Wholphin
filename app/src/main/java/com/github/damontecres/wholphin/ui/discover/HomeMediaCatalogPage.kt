@@ -121,8 +121,13 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
                     selected = null
                     results = emptyList()
                     activity = emptyList()
-                    val requests = api.requests().requests.orEmpty()
-                    val queue = api.queue()
+                    val library = api.library()
+                    val requests = try { api.requests().requests.orEmpty() }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { Timber.w("Home catalog requests unavailable: %s", e.javaClass.simpleName); emptyList() }
+                    val queue = try { api.queue() }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { Timber.w("Home catalog queue unavailable: %s", e.javaClass.simpleName); emptyList() }
                     activity = requests.map { item ->
                         val status = when (item.status) {
                             "pending" -> "Ожидает обработки"
@@ -142,6 +147,15 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
                             else -> "В обработке"
                         }
                         "${item.title}: $status" + (item.displayPercent?.let { " · $it%" } ?: "")
+                    }
+                    activity = activity + library.filter { it.status !in setOf("available", "downloaded", "completed") }.map { item ->
+                        val status = when (item.status) {
+                            "missing" -> "Ожидает загрузки"
+                            "downloading" -> "Загружается"
+                            "importing" -> "Подготовка"
+                            else -> "Добавлено"
+                        }
+                        "${item.title}: $status"
                     }
                     if (activity.isEmpty()) message = "Активных загрузок нет"
                 }
