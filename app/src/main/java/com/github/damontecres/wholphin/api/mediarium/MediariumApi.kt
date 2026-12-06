@@ -66,6 +66,38 @@ class MediariumApi(
             }
         }
 
+    internal fun posterRequest(posterUrl: String?): Request? {
+        val url = posterUrl?.toHttpUrlOrNull() ?: return null
+        if (url.scheme != "https" || url.host != "image.tmdb.org" || url.port != 443 ||
+            url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null
+        ) return null
+        val parts = url.pathSegments
+        if (parts.size != 4 || parts[0] != "t" || parts[1] != "p" ||
+            !Regex("[A-Za-z0-9_-]{4,64}\\.(jpg|jpeg|png)").matches(parts[3])
+        ) return null
+        return request("img", "tmdb", "w342", parts[3]).newBuilder()
+            .header("Accept", "image/jpeg,image/png").build()
+    }
+
+    suspend fun poster(posterUrl: String?): ByteArray? = withContext(Dispatchers.IO) {
+        val req = posterRequest(posterUrl) ?: return@withContext null
+        client.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) return@use null
+            val body = response.body ?: return@use null
+            if (body.contentLength() > 2 * 1024 * 1024) return@use null
+            val type = body.contentType()?.toString()?.substringBefore(';')
+            if (type !in setOf("image/jpeg", "image/png")) return@use null
+            val source = body.source()
+            val buffer = okio.Buffer()
+            while (true) {
+                val count = source.read(buffer, 8192)
+                if (count < 0) break
+                if (buffer.size > 2 * 1024 * 1024) return@use null
+            }
+            buffer.readByteArray()
+        }
+    }
+
     suspend fun version(): MediariumVersion = execute(request("version", authenticated = jellyfinSession))
     suspend fun me(): MediariumUser = execute(request("auth", "me"))
     suspend fun search(query: String): List<MediariumTitle> {
@@ -147,6 +179,8 @@ data class MediariumTitle(
     val inLibrary: Boolean = false,
     val status: String? = null,
     val posterUrl: String? = null,
+    val overview: String? = null,
+    val releaseDate: String? = null,
 )
 
 @Serializable
