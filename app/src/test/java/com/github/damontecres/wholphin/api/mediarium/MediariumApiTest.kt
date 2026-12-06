@@ -181,6 +181,24 @@ class MediariumApiTest {
     }
 
     @Test
+    fun trackedTitleRetainsArtworkAndRealProgress() {
+        val waiting = MediariumLibraryItem(7, "movie", 42, "Test", "missing", 2020,
+            "https://image.tmdb.org/t/p/w500/test.jpg", "Summary").asTitle()
+        assertTrue(waiting.inLibrary)
+        assertEquals("missing", waiting.status)
+        assertEquals(2020, waiting.year)
+        assertEquals("Summary", waiting.overview)
+        assertEquals("https://image.tmdb.org/t/p/w500/test.jpg", waiting.posterUrl)
+        assertNull(waiting.displayPercent)
+        assertEquals(42, waiting.copy(status = "downloading", progressPct = 42.5).displayPercent)
+        assertNull(waiting.copy(progressPct = 101.0).displayPercent)
+        val show = MediariumLibraryItem(8, "tv", 42, "Show", "partial", episodeCount = 10, downloadedCount = 3).asTitle()
+        assertEquals(10, show.episodeCount)
+        assertEquals(3, show.downloadedCount)
+        assertNull(show.displayPercent)
+    }
+
+    @Test
     fun doesNotInventProgress() {
         for (value in listOf(null, -1.0, 101.0, Double.NaN)) {
             assertNull(MediariumQueueItem(1, "Test", "queued", progressPct = value).displayPercent)
