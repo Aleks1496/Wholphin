@@ -8,6 +8,10 @@ import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.ConnectionPool
+import okhttp3.Protocol
+import java.net.Proxy
+import timber.log.Timber
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import java.io.IOException
@@ -33,6 +37,9 @@ class MediariumApi(
 
     private val client = httpClient.newBuilder()
         .retryOnConnectionFailure(false)
+        .proxy(Proxy.NO_PROXY)
+        .protocols(listOf(Protocol.HTTP_1_1))
+        .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
         .followRedirects(false)
         .followSslRedirects(false)
         .connectTimeout(5, TimeUnit.SECONDS)
@@ -49,7 +56,7 @@ class MediariumApi(
             segments.forEach { addPathSegment(it) }
             if (query != null) addQueryParameter("q", query)
         }.build()
-        return Request.Builder().url(url).header("Accept", "application/json").apply {
+        return Request.Builder().url(url).header("Accept", "application/json").header("Connection", "close").apply {
             if (authenticated) {
                 require(apiKey.isNotBlank()) { "API key is required" }
                 header(if (jellyfinSession) "X-Emby-Token" else "X-Api-Key", apiKey)
@@ -59,11 +66,34 @@ class MediariumApi(
 
     private suspend inline fun <reified T> execute(request: Request): T =
         withContext(Dispatchers.IO) {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw MediariumHttpException(response.code)
-                val body = response.body ?: throw IOException("Empty Mediarium response")
-                json.decodeFromString<T>(body.string())
+            val endpoint = request.url.encodedPath.substringAfterLast('/')
+            val attempts = if (request.method == "GET") 3 else 1
+            var last: IOException? = null
+            repeat(attempts) { attempt ->
+                try {
+                    return@withContext client.newCall(request).execute().use { response ->
+                        if (!response.isSuccessful) throw MediariumHttpException(response.code)
+                        val body = response.body ?: throw IOException("Empty Mediarium response")
+                        json.decodeFromString<T>(body.string())
+                    }
+                } catch (e: MediariumHttpException) {
+                    throw e
+                } catch (e: IOException) {
+                    last = e
+                    // Fixed endpoint and exception classification only; no tokens or URLs.
+                    val reason = when {
+                        e.message?.contains("unexpected end of stream", true) == true -> "unexpected_end_of_stream"
+                        e.message?.contains("exhausted", true) == true -> "exhausted_routes"
+                        e.message?.contains("canceled", true) == true -> "canceled"
+                        e.message?.contains("closed", true) == true -> "closed"
+                        e.message?.contains("timeout", true) == true -> "timeout"
+                        else -> e.javaClass.simpleName
+                    }
+                    Timber.w("Home catalog transport %s attempt=%d reason=%s", endpoint, attempt + 1, reason)
+                    if (attempt + 1 < attempts) kotlinx.coroutines.delay(200L * (attempt + 1))
+                }
             }
+            throw last ?: IOException("Catalog transport failed")
         }
 
     internal fun posterRequest(posterUrl: String?): Request? {
@@ -124,6 +154,7 @@ class MediariumApi(
         }
     }
 
+    suspend fun library(): List<MediariumLibraryItem> = execute<List<MediariumLibraryItem>?>(request("home", "library")).orEmpty()
     suspend fun requests(): MediariumRequests = execute(request("requests"))
     suspend fun queue(): List<MediariumQueueItem> = execute<List<MediariumQueueItem>?>(request("queue")).orEmpty()
 
@@ -200,3 +231,6 @@ data class MediariumQueueItem(
     val displayPercent: Int?
         get() = progressPct?.takeIf { it.isFinite() && it in 0.0..100.0 }?.toInt()
 }
+
+@Serializable
+data class MediariumLibraryItem(val id: Long, val kind: String, val tmdbId: Int, val title: String, val status: String)
