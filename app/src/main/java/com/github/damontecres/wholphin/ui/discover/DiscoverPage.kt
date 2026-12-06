@@ -2,6 +2,8 @@ package com.github.damontecres.wholphin.ui.discover
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -9,6 +11,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.github.damontecres.wholphin.api.mediarium.MediariumApi
 import com.github.damontecres.wholphin.R
 import com.github.damontecres.wholphin.preferences.UserPreferences
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
@@ -23,6 +27,19 @@ fun DiscoverPage(
     preferences: UserPreferences,
     modifier: Modifier = Modifier,
 ) {
+    val homeVm: HomeMediaCatalogViewModel = hiltViewModel()
+    val current by homeVm.current.collectAsState()
+    val active = current
+    if (active != null && MediariumApi.gatewayUrl(active.server.url) != null) {
+        val token = active.user.accessToken.orEmpty()
+        val api = remember(active.server.url, token) { MediariumApi.fromJellyfinSession(active.server.url, token) }
+        if (api == null) {
+            ErrorMessage("Каталог временно недоступен", null)
+        } else {
+            key(active.server.id, active.user.id, api) { HomeMediaCatalogPage(api, modifier) }
+        }
+        return
+    }
     val tabs =
         remember {
             listOf(
