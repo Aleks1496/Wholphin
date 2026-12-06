@@ -46,6 +46,9 @@ val isBuildingBundle =
 // depend on upstream release tags being present in a newly created fork.
 val previewVersionCode = providers.environmentVariable("HOME_MEDIA_VERSION_CODE")
 val previewVersionName = providers.environmentVariable("HOME_MEDIA_VERSION_NAME")
+// A release invocation supplies its build timestamp once, so identical Gradle
+// requests do not invalidate generated BuildConfig and downstream Kotlin/R8 tasks.
+val previewBuildTime = providers.environmentVariable("HOME_MEDIA_BUILD_TIME_MS")
 
 val gitTags by lazy {
     providers
@@ -89,7 +92,7 @@ configure<ApplicationExtension> {
         versionName = previewVersionName.orNull ?: gitDescribe.trim().removePrefix("v").ifBlank { "0.0.0" }
         testInstrumentationRunner = "com.github.damontecres.wholphin.test.WholphinTestRunner"
 
-        buildConfigField("long", "BUILD_TIME", System.currentTimeMillis().toString())
+        buildConfigField("long", "BUILD_TIME", (previewBuildTime.orNull?.toLong() ?: System.currentTimeMillis()).toString())
     }
 
     signingConfigs {
