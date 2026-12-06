@@ -125,6 +125,7 @@ fun PreferencesContent(
     var cacheUsage by remember { mutableStateOf(CacheUsage(0, 0, 0)) }
     val seerrConnection by viewModel.seerrConnection.collectAsState()
     var seerrDialogMode by remember { mutableStateOf<SeerrDialogMode>(SeerrDialogMode.None) }
+    var showMediariumDialog by remember { mutableStateOf(false) }
     var showQuickConnectDialog by remember { mutableStateOf(false) }
     var showLocaleChoiceDialog by remember { mutableStateOf(false) }
 
@@ -282,6 +283,16 @@ fun PreferencesContent(
                                         firstFocusRequester = firstFocusRequester,
                                         lastFocusRequester = lastFocusRequester,
                                     ),
+                        )
+                    }
+                }
+
+                if (preferenceScreenOption == PreferenceScreenOption.BASIC) {
+                    item {
+                        ClickPreference(
+                            title = "Mediarium (preview)",
+                            summary = "Direct catalog and activity connection",
+                            onClick = { showMediariumDialog = true },
                         )
                     }
                 }
@@ -730,6 +741,10 @@ fun PreferencesContent(
         onDismissRequest = { seerrDialogMode = SeerrDialogMode.None },
         seerrVm = seerrVm,
     )
+
+    if (showMediariumDialog) {
+        MediariumDialog(onDismissRequest = { showMediariumDialog = false })
+    }
 
     if (showQuickConnectDialog) {
         val quickConnectStatus by viewModel.quickConnectStatus.collectAsState(LoadingState.Pending)
