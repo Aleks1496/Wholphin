@@ -2,6 +2,12 @@ package com.github.damontecres.wholphin.api.mediarium
 
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import okio.Buffer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.boolean
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -57,6 +63,50 @@ class MediariumApiTest {
             fail("Expected authentication failure")
         } catch (e: MediariumHttpException) {
             assertEquals(401, e.status)
+        }
+    }
+
+    @Test
+    fun sendsNativeMovieAndSeriesRequestsAndDistinguishesApproval() = runTest {
+        val seen = mutableListOf<String>()
+        val transport = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            assertEquals("POST", request.method)
+            assertEquals("member-key", request.header("X-Api-Key"))
+            val buffer = Buffer()
+            request.body!!.writeTo(buffer)
+            val payload = Json.parseToJsonElement(buffer.readUtf8()).jsonObject
+            assertEquals(42, payload.getValue("tmdbId").jsonPrimitive.int)
+            assertTrue(payload.getValue("searchNow").jsonPrimitive.boolean)
+            seen.add(request.url.encodedPath)
+            val movie = request.url.encodedPath == "/api/movies"
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(if (movie) 201 else 202).message("OK")
+                .body((if (movie) """{"id":7,"status":"missing"}""" else """{"requested":true}""").toResponseBody()).build()
+        }.build()
+        val api = MediariumApi("http://localhost:8264", "member-key", transport)
+        assertEquals(7L, api.addTitle(MediariumTitle("movie", 42, "Test")).id)
+        assertTrue(api.addTitle(MediariumTitle("tv", 42, "Test")).requested)
+        assertEquals(listOf("/api/movies", "/api/series"), seen)
+    }
+
+    @Test
+    fun rejectsDuplicateAndUnsupportedTitleLocally() = runTest {
+        val transport = OkHttpClient.Builder().addInterceptor {
+            error("Invalid title must not be sent")
+        }.build()
+        val api = MediariumApi("http://localhost:8264", "test", transport)
+        for (title in listOf(
+            MediariumTitle("movie", 42, "Test", inLibrary = true),
+            MediariumTitle("person", 42, "Test"),
+            MediariumTitle("movie", 0, "Test"),
+        )) {
+            try {
+                api.addTitle(title)
+                fail("Expected invalid title")
+            } catch (_: IllegalArgumentException) {
+                // rejected before network access
+            }
         }
     }
 
