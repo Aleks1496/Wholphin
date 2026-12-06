@@ -147,6 +147,40 @@ class MediariumApiTest {
     }
 
     @Test
+    fun retriesReadTransportFailureAndParsesTrackedLibrary() = runTest {
+        var calls = 0
+        val transport = OkHttpClient.Builder().addInterceptor { chain ->
+            calls++
+            assertEquals("GET", chain.request().method)
+            assertEquals("/api/home/library", chain.request().url.encodedPath)
+            assertEquals("close", chain.request().header("Connection"))
+            if (calls == 1) throw java.io.IOException("unexpected end of stream")
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK")
+                .body("""[{"id":7,"kind":"movie","tmdbId":42,"title":"Test","status":"missing"}]""".toResponseBody()).build()
+        }.build()
+        val api = MediariumApi("http://localhost:8264", "test", transport)
+        assertEquals("missing", api.library().single().status)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun neverRetriesTitleWriteAfterTransportFailure() = runTest {
+        var calls = 0
+        val transport = OkHttpClient.Builder().addInterceptor {
+            calls++
+            throw java.io.IOException("unexpected end of stream")
+        }.build()
+        val api = MediariumApi("http://localhost:8264", "test", transport)
+        try {
+            api.addTitle(MediariumTitle("movie", 42, "Test"))
+            fail("Expected write failure")
+        } catch (_: java.io.IOException) {
+            assertEquals(1, calls)
+        }
+    }
+
+    @Test
     fun doesNotInventProgress() {
         for (value in listOf(null, -1.0, 101.0, Double.NaN)) {
             assertNull(MediariumQueueItem(1, "Test", "queued", progressPct = value).displayPercent)
