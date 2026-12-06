@@ -11,16 +11,20 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
+import com.github.damontecres.wholphin.api.mediarium.MediariumConnection
+import com.github.damontecres.wholphin.api.mediarium.MediariumConnectionStore
 import com.github.damontecres.wholphin.api.mediarium.MediariumHttpException
 import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
 import com.github.damontecres.wholphin.ui.components.BasicDialog
@@ -28,12 +32,13 @@ import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.components.EditTextBox
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.util.UUID
 
-/** Native preview. Credentials are held only in this dialog's memory.
- * Use a dedicated family member API key; never put an admin key on the TV.
- */
+/** Native preview with encrypted, per-Jellyfin-profile connection storage. */
 @Composable
-fun MediariumDialog(onDismissRequest: () -> Unit) {
+fun MediariumDialog(serverId: UUID, userId: UUID, onDismissRequest: () -> Unit) {
+    val context = LocalContext.current.applicationContext
+    val store = remember(context, serverId, userId) { MediariumConnectionStore(context, serverId, userId) }
     val url = rememberTextFieldState()
     val key = remember { TextFieldState() }
     val query = rememberTextFieldState()
@@ -46,6 +51,8 @@ fun MediariumDialog(onDismissRequest: () -> Unit) {
     var results by remember { mutableStateOf(emptyList<MediariumTitle>()) }
     var selected by remember { mutableStateOf<MediariumTitle?>(null) }
     var canRequest by remember { mutableStateOf(false) }
+    var hasSaved by remember { mutableStateOf(false) }
+    var loaded by remember { mutableStateOf(false) }
 
     fun run(action: suspend () -> Unit) {
         if (busy) return
@@ -70,6 +77,39 @@ fun MediariumDialog(onDismissRequest: () -> Unit) {
         }
     }
 
+    suspend fun connect(saved: MediariumConnection, persist: Boolean) {
+        val candidate = MediariumApi(saved.url, saved.apiKey)
+        val version = candidate.version()
+        val user = candidate.me()
+        if (user.role !in setOf("member", "viewer")) {
+            error = "Используйте ключ обычного семейного пользователя, не администратора."
+            return
+        }
+        if (persist) {
+            store.save(saved)
+            hasSaved = true
+            key.edit { replace(0, length, "") }
+        }
+        connection = "${version.version} · ${user.username}"
+        canRequest = user.role == "member"
+        api = candidate
+    }
+
+    LaunchedEffect(store) {
+        run {
+            try {
+                val saved = store.load()
+                if (saved != null) {
+                    hasSaved = true
+                    url.edit { replace(0, length, saved.url) }
+                    connect(saved, persist = false)
+                }
+            } finally {
+                loaded = true
+            }
+        }
+    }
+
     BasicDialog(onDismissRequest = onDismissRequest) {
         Column(
             modifier = Modifier.width(540.dp).heightIn(max = 440.dp)
@@ -77,7 +117,9 @@ fun MediariumDialog(onDismissRequest: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("Mediarium — тестовый режим", style = MaterialTheme.typography.titleLarge)
-            if (api == null) {
+            if (!loaded) {
+                Text("Проверка сохранённого подключения…")
+            } else if (api == null) {
                 Text("Адрес сервера")
                 EditTextBox(state = url, enabled = !busy)
                 Text("API-ключ семейного пользователя")
@@ -86,12 +128,7 @@ fun MediariumDialog(onDismissRequest: () -> Unit) {
                     enabled = !busy && url.text.isNotBlank() && key.text.isNotBlank(),
                     onClick = {
                         run {
-                            val candidate = MediariumApi(url.text.toString(), key.text.toString())
-                            val version = candidate.version()
-                            val user = candidate.me()
-                            connection = "${version.version} · ${user.username}"
-                            canRequest = user.role == "member"
-                            api = candidate
+                            connect(MediariumConnection(url.text.toString().trim(), key.text.toString().trim()), persist = true)
                         }
                     },
                 ) { Text("Подключиться") }
@@ -160,6 +197,21 @@ fun MediariumDialog(onDismissRequest: () -> Unit) {
             if (busy) Text("Загрузка…")
             if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             lines.forEach { Text(it) }
+            if (loaded) {
+                Button(enabled = !busy, onClick = {
+                    run {
+                        store.clear()
+                        api = null
+                        hasSaved = false
+                        canRequest = false
+                        connection = ""
+                        selected = null
+                        results = emptyList()
+                        lines = emptyList()
+                        key.edit { replace(0, length, "") }
+                    }
+                }) { Text(if (hasSaved) "Забыть подключение" else "Очистить подключение") }
+            }
             Button(onClick = onDismissRequest) { Text("Закрыть") }
         }
     }
