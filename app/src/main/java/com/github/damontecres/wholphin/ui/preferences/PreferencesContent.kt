@@ -287,7 +287,7 @@ fun PreferencesContent(
                     }
                 }
 
-                if (preferenceScreenOption == PreferenceScreenOption.BASIC) {
+                if (preferenceScreenOption == PreferenceScreenOption.BASIC && currentUser != null) {
                     item {
                         ClickPreference(
                             title = "Mediarium (preview)",
@@ -743,7 +743,11 @@ fun PreferencesContent(
     )
 
     if (showMediariumDialog) {
-        MediariumDialog(onDismissRequest = { showMediariumDialog = false })
+        currentUser?.let { user ->
+            androidx.compose.runtime.key(user.serverId, user.id) {
+                MediariumDialog(user.serverId, user.id, onDismissRequest = { showMediariumDialog = false })
+            }
+        }
     }
 
     if (showQuickConnectDialog) {
