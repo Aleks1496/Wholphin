@@ -130,6 +130,23 @@ class MediariumApiTest {
     }
 
     @Test
+    fun artworkNeverSendsSessionToExternalHost() {
+        val api = MediariumApi.fromJellyfinSession("http://10.4.222.127:8096", "example-session")!!
+        val req = api.posterRequest("https://image.tmdb.org/t/p/w500/gf6DpDaOB8B84wYNIFlwCVALhKx.jpg")!!
+        assertEquals("10.4.222.127", req.url.host)
+        assertEquals(8266, req.url.port)
+        assertEquals("/api/img/tmdb/w342/gf6DpDaOB8B84wYNIFlwCVALhKx.jpg", req.url.encodedPath)
+        assertEquals("example-session", req.header("X-Emby-Token"))
+        for (invalid in listOf(
+            "https://example.org/t/p/w500/test.jpg",
+            "http://image.tmdb.org/t/p/w500/test.jpg",
+            "https://image.tmdb.org.evil.invalid/t/p/w500/test.jpg",
+            "https://image.tmdb.org/t/p/w500/test.jpg?redirect=1",
+            "https://image.tmdb.org/t/p/w500/test%2Ffile.jpg",
+        )) assertNull(api.posterRequest(invalid))
+    }
+
+    @Test
     fun doesNotInventProgress() {
         for (value in listOf(null, -1.0, 101.0, Double.NaN)) {
             assertNull(MediariumQueueItem(1, "Test", "queued", progressPct = value).displayPercent)
