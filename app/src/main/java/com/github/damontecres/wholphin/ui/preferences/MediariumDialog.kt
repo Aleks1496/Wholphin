@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -33,7 +34,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun MediariumDialog(onDismissRequest: () -> Unit) {
     val url = rememberTextFieldState()
-    val key = rememberTextFieldState()
+    val key = remember { TextFieldState() }
     val query = rememberTextFieldState()
     val scope = rememberCoroutineScope()
     var api by remember { mutableStateOf<MediariumApi?>(null) }
