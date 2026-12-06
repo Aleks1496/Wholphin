@@ -21,6 +21,7 @@ class MediariumApi(
     serverUrl: String,
     private val apiKey: String,
     httpClient: OkHttpClient = OkHttpClient(),
+    private val jellyfinSession: Boolean = false,
 ) {
     private val base = requireNotNull(serverUrl.trim().toHttpUrlOrNull()) {
         "Enter an HTTP or HTTPS server URL"
@@ -51,7 +52,7 @@ class MediariumApi(
         return Request.Builder().url(url).header("Accept", "application/json").apply {
             if (authenticated) {
                 require(apiKey.isNotBlank()) { "API key is required" }
-                header("X-Api-Key", apiKey)
+                header(if (jellyfinSession) "X-Emby-Token" else "X-Api-Key", apiKey)
             }
         }.build()
     }
@@ -65,7 +66,7 @@ class MediariumApi(
             }
         }
 
-    suspend fun version(): MediariumVersion = execute(request("version", authenticated = false))
+    suspend fun version(): MediariumVersion = execute(request("version", authenticated = jellyfinSession))
     suspend fun me(): MediariumUser = execute(request("auth", "me"))
     suspend fun search(query: String): List<MediariumTitle> {
         require(query.isNotBlank())
@@ -93,6 +94,27 @@ class MediariumApi(
 
     suspend fun requests(): MediariumRequests = execute(request("requests"))
     suspend fun queue(): List<MediariumQueueItem> = execute<List<MediariumQueueItem>?>(request("queue")).orEmpty()
+
+    companion object {
+        /** This private Home-media build only forwards the existing Jellyfin
+         * token to its explicitly configured companion on the same LAN host.
+         * Do not infer a gateway from arbitrary remote servers.
+         */
+        fun gatewayUrl(serverUrl: String): String? {
+            val server = serverUrl.trim().toHttpUrlOrNull() ?: return null
+            if (server.scheme != "http" || server.host != "10.4.222.127" ||
+                server.port != 8096 || server.encodedPath != "/" ||
+                server.username.isNotEmpty() || server.password.isNotEmpty() ||
+                server.query != null || server.fragment != null
+            ) return null
+            return server.newBuilder().port(8266).build().toString()
+        }
+
+        fun fromJellyfinSession(serverUrl: String, token: String, transport: OkHttpClient = OkHttpClient()): MediariumApi? =
+            gatewayUrl(serverUrl)?.takeIf { token.isNotBlank() }?.let {
+                MediariumApi(it, token, transport, jellyfinSession = true)
+            }
+    }
 }
 
 @Serializable
