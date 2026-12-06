@@ -65,11 +65,11 @@ class MediariumApi(
     suspend fun me(): MediariumUser = get(request("auth", "me"))
     suspend fun search(query: String): List<MediariumTitle> {
         require(query.isNotBlank())
-        return get(request("discover", "search", query = query.trim()))
+        return get<List<MediariumTitle>?>(request("discover", "search", query = query.trim())).orEmpty()
     }
 
     suspend fun requests(): MediariumRequests = get(request("requests"))
-    suspend fun queue(): List<MediariumQueueItem> = get(request("queue"))
+    suspend fun queue(): List<MediariumQueueItem> = get<List<MediariumQueueItem>?>(request("queue")).orEmpty()
 }
 
 class MediariumHttpException(val status: Int) : IOException("Mediarium HTTP $status")
