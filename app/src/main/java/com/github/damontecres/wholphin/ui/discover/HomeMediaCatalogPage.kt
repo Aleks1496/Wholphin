@@ -1,6 +1,11 @@
 package com.github.damontecres.wholphin.ui.discover
 
 import android.graphics.BitmapFactory
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -71,7 +76,8 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
     var error by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<MediariumTitle>()) }
-    var activity by remember { mutableStateOf(emptyList<String>()) }
+    var activity by remember { mutableStateOf(emptyList<MediariumTitle>()) }
+    var showActivity by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<MediariumTitle?>(null) }
 
     fun run(operation: String, action: suspend () -> Unit) {
@@ -100,8 +106,35 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
         }
     }
 
+    suspend fun refreshActivity() {
+        val tracked = api.library().map { it.asTitle() }
+        activity = tracked.filter { it.status !in setOf("available", "downloaded", "completed") }
+        selected?.let { old ->
+            tracked.firstOrNull { it.kind == old.kind && it.tmdbId == old.tmdbId }?.let { updated ->
+                selected = updated
+            }
+        }
+        results = results.map { old ->
+            tracked.firstOrNull { it.kind == old.kind && it.tmdbId == old.tmdbId } ?: old
+        }
+    }
+
+    // Poll only the visible download screen or the detail of a tracked title.
+    // Keep the last successful snapshot if the service is momentarily unavailable.
+    LaunchedEffect(showActivity, selected?.kind, selected?.tmdbId, selected?.inLibrary) {
+        while (showActivity || selected?.inLibrary == true) {
+            if (!busy) {
+                try { refreshActivity() }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { Timber.w("Home catalog refresh: %s", e.javaClass.simpleName) }
+            }
+            delay(if (activity.any { it.status in setOf("downloading", "importing") }) 5_000L else 30_000L)
+        }
+    }
+
+    BackHandler(enabled = selected != null) { selected = null }
     LaunchedEffect(Unit) { focus.tryRequestFocus() }
-    LaunchedEffect(selected) { if (selected != null) confirmFocus.tryRequestFocus() }
+    LaunchedEffect(selected?.kind, selected?.tmdbId) { if (selected != null) confirmFocus.tryRequestFocus() }
 
     Column(modifier = modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Поиск фильмов и сериалов", style = MaterialTheme.typography.headlineSmall)
@@ -110,8 +143,8 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
             Button(enabled = !busy && query.text.isNotBlank(), onClick = {
                 run("search") {
                     selected = null
+                    showActivity = false
                     results = emptyList()
-                    activity = emptyList()
                     results = api.search(query.text.toString()).filter { it.tmdbId > 0 && it.kind in setOf("movie", "tv") }.distinctBy { it.kind to it.tmdbId }
                     if (results.isEmpty()) message = "Ничего не найдено"
                 }
@@ -119,66 +152,35 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
             Button(enabled = !busy, onClick = {
                 run("activity") {
                     selected = null
-                    results = emptyList()
-                    activity = emptyList()
-                    val library = api.library()
-                    val requests = try { api.requests().requests.orEmpty() }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { Timber.w("Home catalog requests unavailable: %s", e.javaClass.simpleName); emptyList() }
-                    val queue = try { api.queue() }
-                        catch (e: CancellationException) { throw e }
-                        catch (e: Exception) { Timber.w("Home catalog queue unavailable: %s", e.javaClass.simpleName); emptyList() }
-                    activity = requests.map { item ->
-                        val status = when (item.status) {
-                            "pending" -> "Ожидает обработки"
-                            "approved" -> "Принято"
-                            "declined" -> "Отклонено"
-                            else -> "В обработке"
-                        }
-                        "${item.title}: $status"
-                    } + queue.map { item ->
-                        val status = when (item.status) {
-                            "queued" -> "В очереди"
-                            "downloading" -> "Загружается"
-                            "importing" -> "Подготовка"
-                            "completed" -> "Загрузка завершена"
-                            "failed" -> "Ошибка загрузки"
-                            "paused" -> "Приостановлено"
-                            else -> "В обработке"
-                        }
-                        "${item.title}: $status" + (item.displayPercent?.let { " · $it%" } ?: "")
-                    }
-                    activity = activity + library.filter { it.status !in setOf("available", "downloaded", "completed") }.map { item ->
-                        val status = when (item.status) {
-                            "missing" -> "Ожидает загрузки"
-                            "downloading" -> "Загружается"
-                            "importing" -> "Подготовка"
-                            else -> "Добавлено"
-                        }
-                        "${item.title}: $status"
-                    }
+                    showActivity = true
+                    refreshActivity()
                     if (activity.isEmpty()) message = "Активных загрузок нет"
                 }
             }) { Text("Загрузки") }
         }
         selected?.let { title ->
-            Text("Добавить «${title.title}»?", style = MaterialTheme.typography.titleLarge)
+            Text(title.title, style = MaterialTheme.typography.headlineSmall)
+            if (title.year > 0) Text(title.year.toString())
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                Box(Modifier.width(156.dp)) { HomeMediaPosterCard(api, title) {} }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(homeMediaStatus(title), style = MaterialTheme.typography.titleMedium)
             title.overview?.takeIf { it.isNotBlank() }?.let {
-                Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(it, maxLines = 7, overflow = TextOverflow.Ellipsis)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(modifier = Modifier.focusRequester(confirmFocus), enabled = !busy, onClick = {
+                if (!title.inLibrary) Button(modifier = Modifier.focusRequester(confirmFocus), enabled = !busy, onClick = {
                     run("add") {
                         // Do not automatically replay a write whose result is unknown.
                         try {
                             api.addTitle(title)
                             results = results.map { if (it.kind == title.kind && it.tmdbId == title.tmdbId) it.copy(inLibrary = true) else it }
                             message = "Добавлено. Проверяйте состояние в разделе загрузок."
-                            selected = null
+                            selected = title.copy(inLibrary = true, status = "missing")
                         } catch (e: MediariumHttpException) {
                             if (e.status != 409) throw e
                             results = results.map { if (it.kind == title.kind && it.tmdbId == title.tmdbId) it.copy(inLibrary = true) else it }
-                            selected = null
+                            selected = title.copy(inLibrary = true, status = "missing")
                             message = "Уже добавлено."
                         } catch (e: CancellationException) {
                             throw e
@@ -188,18 +190,22 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
                             val refreshed = try { api.search(title.title) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { emptyList() }
                             if (refreshed.any { it.kind == title.kind && it.tmdbId == title.tmdbId && it.inLibrary }) {
                                 results = results.map { if (it.kind == title.kind && it.tmdbId == title.tmdbId) it.copy(inLibrary = true) else it }
+                                selected = refreshed.first { it.kind == title.kind && it.tmdbId == title.tmdbId }
                                 message = "Добавление подтверждено сервером."
                             } else throw e
                         }
                     }
                 }) { Text("Добавить") }
-                Button(enabled = !busy, onClick = { selected = null }) { Text("Отмена") }
+                Button(modifier = if (title.inLibrary) Modifier.focusRequester(confirmFocus) else Modifier, enabled = !busy, onClick = { selected = null }) { Text("Назад") }
+            }
+                }
             }
         }
         if (busy) Text("Загрузка…")
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (message.isNotBlank()) Text(message)
-        if (selected == null && results.isNotEmpty()) {
+        val visibleTitles = if (showActivity) activity else results
+        if (selected == null && visibleTitles.isNotEmpty()) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(124.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -207,16 +213,14 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(results, key = { "${it.kind}-${it.tmdbId}" }) { title ->
+                items(visibleTitles, key = { "${it.kind}-${it.tmdbId}" }) { title ->
                     HomeMediaPosterCard(api, title) {
-                        if (!busy && !title.inLibrary) selected = title
+                        if (!busy) selected = title
                     }
                 }
             }
-        } else if (selected == null) {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(activity) { Text(it) }
-            }
+        } else if (selected == null && showActivity && !busy && error.isBlank()) {
+            Text("Активных загрузок нет")
         }
     }
 }
@@ -254,6 +258,33 @@ private fun HomeMediaPosterCard(api: MediariumApi, title: MediariumTitle, onClic
             }
         }
         Text(title.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-        Text((if (title.year > 0) title.year.toString() + " · " else "") + if (title.inLibrary) "Добавлено" else if (title.kind == "movie") "Фильм" else "Сериал", style = MaterialTheme.typography.bodySmall)
+        Text((if (title.year > 0) title.year.toString() + " · " else "") + homeMediaStatus(title), style = MaterialTheme.typography.bodySmall)
+        title.displayPercent?.let { percent ->
+            Box(Modifier.fillMaxWidth().height(5.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                Box(Modifier.fillMaxWidth(percent / 100f).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+            }
+        }
     }
+}
+
+private fun homeMediaStatus(title: MediariumTitle): String {
+    if (!title.inLibrary) return if (title.kind == "movie") "Фильм" else "Сериал"
+    val state = when (title.status) {
+        "missing" -> "Ожидает загрузки"
+        "queued" -> "В очереди"
+        "downloading" -> "Загружается"
+        "importing" -> "Подготовка"
+        "paused" -> "Приостановлено"
+        "failed" -> "Ошибка загрузки"
+        "stopped" -> "Остановлено"
+        "conflict" -> "Требуется обработка"
+        "available", "downloaded", "completed" -> "Загрузка завершена"
+        "partial" -> "Частично загружено"
+        else -> "Добавлено"
+    }
+    val progress = title.displayPercent?.let { " · ${it}%" }.orEmpty()
+    val episodes = if (title.kind == "tv" && title.episodeCount != null && title.episodeCount > 0 && title.downloadedCount != null) {
+        " · ${title.downloadedCount}/${title.episodeCount} серий"
+    } else ""
+    return state + progress + episodes
 }
