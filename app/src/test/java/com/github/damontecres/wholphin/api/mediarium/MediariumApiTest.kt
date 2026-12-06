@@ -111,6 +111,25 @@ class MediariumApiTest {
     }
 
     @Test
+    fun onlyConfiguredHomeServerUsesJellyfinSession() {
+        val api = MediariumApi.fromJellyfinSession("http://10.4.222.127:8096", "example-session")!!
+        val request = api.request("auth", "me")
+        assertEquals("10.4.222.127", request.url.host)
+        assertEquals(8266, request.url.port)
+        assertEquals("example-session", request.header("X-Emby-Token"))
+        assertNull(request.header("X-Api-Key"))
+        assertFalse(request.url.toString().contains("example-session"))
+        for (url in listOf(
+            "http://example.org:8096",
+            "http://10.4.222.127.example.org:8096",
+            "https://10.4.222.127:8096",
+            "http://10.4.222.127:8097",
+            "http://10.4.222.127:8096/other",
+        )) assertNull(MediariumApi.fromJellyfinSession(url, "example-session"))
+        assertNull(MediariumApi.fromJellyfinSession("http://10.4.222.127:8096", ""))
+    }
+
+    @Test
     fun doesNotInventProgress() {
         for (value in listOf(null, -1.0, 101.0, Double.NaN)) {
             assertNull(MediariumQueueItem(1, "Test", "queued", progressPct = value).displayPercent)
