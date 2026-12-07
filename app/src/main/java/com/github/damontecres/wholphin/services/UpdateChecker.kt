@@ -95,7 +95,11 @@ class UpdateChecker
             Timber.v("Last successful update check was $timeSince ago")
             val installedVersion = getInstalledVersion()
             val latestRelease = getLatestRelease(updateUrl)
-            if (latestRelease != null && latestRelease.version.isGreaterThan(installedVersion)) {
+            if (latestRelease == null) {
+                Timber.w("Update availability is unknown because release metadata was not received")
+                return
+            }
+            if (latestRelease.version.isGreaterThan(installedVersion)) {
                 Timber.v("Update available $installedVersion => ${latestRelease.version}")
                 pref.edit {
                     putLong(context.getString(R.string.pref_key_update_last_check), now.time)
@@ -202,7 +206,8 @@ class UpdateChecker
                         Timber.w("Update version parsing failed. name=$name")
                     }
                 } else {
-                    Timber.w("Update check failed ${it.code}: ${it.message}")
+                    val errorBody = it.body?.string()?.take(512).orEmpty()
+                    Timber.w("Update check failed ${it.code}: ${errorBody.ifBlank { it.message }}")
                 }
                 return@use null
             }
