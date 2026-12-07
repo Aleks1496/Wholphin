@@ -25,12 +25,16 @@ class MediariumApi(
     serverUrl: String,
     private val apiKey: String,
     httpClient: OkHttpClient = OkHttpClient(),
+    private val useJellyfinSession: Boolean = false,
 ) {
     private val base = requireNotNull(serverUrl.trim().toHttpUrlOrNull()) {
         "Enter an HTTP or HTTPS server URL"
     }.also {
         require(it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null) {
             "Server URL must not contain credentials, query or fragment"
+        }
+        require(!useJellyfinSession || it.toString() == HOME_MEDIA_ADAPTER) {
+            "Jellyfin sessions may only be used with the configured Home-media adapter"
         }
     }
 
@@ -56,9 +60,10 @@ class MediariumApi(
             if (query != null) addQueryParameter("q", query)
         }.build()
         return Request.Builder().url(url).header("Accept", "application/json").header("Connection", "close").apply {
-            if (authenticated) {
-                require(apiKey.isNotBlank()) { "API key is required" }
-                header("X-Api-Key", apiKey)
+            if (authenticated || useJellyfinSession) {
+                require(apiKey.isNotBlank()) { "Sign-in required" }
+                if (useJellyfinSession) header("Authorization", "Bearer $apiKey")
+                else header("X-Api-Key", apiKey)
             }
         }.build()
     }
@@ -228,7 +233,20 @@ class MediariumApi(
     suspend fun requests(): MediariumRequests = execute(request("requests"))
     suspend fun queue(): List<MediariumQueueItem> = execute<List<MediariumQueueItem>?>(request("queue")).orEmpty()
 
+    companion object {
+        // This deployment's private LAN origin only. Never infer a credential
+        // destination from an arbitrary server, redirect or user-entered URL.
+        private const val HOME_MEDIA_ADAPTER = "http://10.4.222.127:8266/"
+        private const val HOME_MEDIA_JELLYFIN = "http://10.4.222.127:8096/"
+        internal fun homeMediaEndpoint(serverUrl: String): String? =
+            if (serverUrl.trim().toHttpUrlOrNull()?.toString() == HOME_MEDIA_JELLYFIN) HOME_MEDIA_ADAPTER else null
 
+        fun fromHomeMediaSession(serverUrl: String, session: String): MediariumApi? {
+            val endpoint = homeMediaEndpoint(serverUrl) ?: return null
+            if (!Regex("[A-Za-z0-9._~-]{16,512}").matches(session)) return null
+            return MediariumApi(endpoint, session, useJellyfinSession = true)
+        }
+    }
 }
 
 @Serializable
