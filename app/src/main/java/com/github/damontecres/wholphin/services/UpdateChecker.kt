@@ -156,16 +156,30 @@ class UpdateChecker
          */
         suspend fun getLatestRelease(updateUrl: String): Release? =
             withContext(WholphinDispatchers.IO) {
-                val useHomeMediaManifest =
+                val useHomeMediaStaticMetadata =
                     context.packageName == HomeMediaUpdater.PACKAGE &&
                         updateUrl in setOf(
                             HomeMediaUpdater.LEGACY_API_UPDATE_URL,
+                            HomeMediaUpdater.LATEST_RELEASE_INFO_URL,
                             HomeMediaUpdater.LATEST_MANIFEST_URL,
                         )
-                if (useHomeMediaManifest) {
-                    val release = HomeMediaUpdater(context, okHttpClient).latestRelease()
-                    Timber.i("Home-media latest release manifest: version=${release?.version}")
-                    return@withContext release
+                if (useHomeMediaStaticMetadata) {
+                    val metadataRequest =
+                        Request
+                            .Builder()
+                            .url(HomeMediaUpdater.LATEST_RELEASE_INFO_URL)
+                            .get()
+                            .build()
+                    val releaseInfo = getRelease(metadataRequest)
+                    if (releaseInfo != null) {
+                        Timber.i("Home-media static release metadata: version=${releaseInfo.version}")
+                        return@withContext releaseInfo
+                    }
+                    // Older published releases may not contain update-info.json yet.
+                    // The HMDIFF manifest is also a quota-free source of the target version.
+                    val manifestRelease = HomeMediaUpdater(context, okHttpClient).latestRelease()
+                    Timber.i("Home-media manifest fallback: version=${manifestRelease?.version}")
+                    return@withContext manifestRelease
                 }
                 val request =
                     Request
