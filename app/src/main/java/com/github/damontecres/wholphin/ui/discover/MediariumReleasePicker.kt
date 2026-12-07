@@ -90,7 +90,7 @@ internal fun MediariumReleasePicker(
                     // (for example, international vs. local release year). If strict
                     // matching rejects every candidate, retry by the exact displayed title.
                     // This is still read-only: the user must explicitly choose a release.
-                    if (result.results.isEmpty() && result.ignored > 0) {
+                    if (result.results.isEmpty() && (result.ignored ?: 0) > 0) {
                         try {
                             val fallback = api.releases("movie", id, query = title.title)
                             if (fallback.results.isNotEmpty()) {
@@ -172,7 +172,7 @@ internal fun MediariumReleasePicker(
                 Text(if (manualSearch) "По этому запросу раздач не найдено." else "Подходящих раздач не найдено.")
                 val diagnostics = searchInfo
                 if (!manualSearch && title.kind == "movie" && diagnostics != null && (diagnostics.ignored ?: 0) > 0) {
-                    Text("Источники вернули ${diagnostics.ignored} кандидатов, но сервер отклонил их при строгом сопоставлении названия и года.")
+                    Text("Источники вернули ${diagnostics.ignored ?: 0} кандидатов, но сервер отклонил их при строгом сопоставлении названия и года.")
                     diagnostics.searched.forEach { source ->
                         Text("${source.name}: ${sourceResultText(source)}", style = MaterialTheme.typography.bodySmall)
                     }
