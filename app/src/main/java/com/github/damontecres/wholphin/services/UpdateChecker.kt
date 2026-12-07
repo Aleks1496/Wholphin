@@ -131,10 +131,13 @@ class UpdateChecker
             return Version.fromString(pkgInfo.versionName!!)
         }
 
-        suspend fun getRelease(version: Version): Release? {
-            val url =
-                "https://api.github.com/repos/Aleks1496/Wholphin/releases/tags/v${version.major}.${version.minor}.${version.patch}"
-            return withContext(WholphinDispatchers.IO) {
+        suspend fun getRelease(version: Version): Release? =
+            withContext(WholphinDispatchers.IO) {
+                if (context.packageName == HomeMediaUpdater.PACKAGE) {
+                    return@withContext HomeMediaUpdater(context, okHttpClient).release(version)
+                }
+                val url =
+                    "https://api.github.com/repos/Aleks1496/Wholphin/releases/tags/v${version.major}.${version.minor}.${version.patch}"
                 val request =
                     Request
                         .Builder()
@@ -143,13 +146,23 @@ class UpdateChecker
                         .build()
                 getRelease(request)
             }
-        }
 
         /**
          * Get the latest released version
          */
         suspend fun getLatestRelease(updateUrl: String): Release? =
             withContext(WholphinDispatchers.IO) {
+                val useHomeMediaManifest =
+                    context.packageName == HomeMediaUpdater.PACKAGE &&
+                        updateUrl in setOf(
+                            HomeMediaUpdater.LEGACY_API_UPDATE_URL,
+                            HomeMediaUpdater.LATEST_MANIFEST_URL,
+                        )
+                if (useHomeMediaManifest) {
+                    val release = HomeMediaUpdater(context, okHttpClient).latestRelease()
+                    Timber.i("Home-media latest release manifest: version=${release?.version}")
+                    return@withContext release
+                }
                 val request =
                     Request
                         .Builder()
