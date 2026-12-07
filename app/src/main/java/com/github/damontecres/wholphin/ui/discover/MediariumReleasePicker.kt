@@ -171,7 +171,7 @@ internal fun MediariumReleasePicker(
             if (found.isEmpty() && !busy) {
                 Text(if (manualSearch) "По этому запросу раздач не найдено." else "Подходящих раздач не найдено.")
                 val diagnostics = searchInfo
-                if (!manualSearch && title.kind == "movie" && diagnostics != null && diagnostics.ignored > 0) {
+                if (!manualSearch && title.kind == "movie" && diagnostics != null && (diagnostics.ignored ?: 0) > 0) {
                     Text("Источники вернули ${diagnostics.ignored} кандидатов, но сервер отклонил их при строгом сопоставлении названия и года.")
                     diagnostics.searched.forEach { source ->
                         Text("${source.name}: ${sourceResultText(source)}", style = MaterialTheme.typography.bodySmall)
