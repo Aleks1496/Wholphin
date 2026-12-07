@@ -1,6 +1,14 @@
 package com.github.damontecres.wholphin.ui.discover
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Text
+import com.github.damontecres.wholphin.ui.components.Button
+import com.github.damontecres.wholphin.api.mediarium.MediariumConnectionStore
+import com.github.damontecres.wholphin.ui.preferences.MediariumDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
@@ -30,110 +38,45 @@ fun DiscoverPage(
     val homeVm: HomeMediaCatalogViewModel = hiltViewModel()
     val current by homeVm.current.collectAsState()
     val active = current
-    if (active != null && MediariumApi.gatewayUrl(active.server.url) != null) {
-        val token = active.user.accessToken.orEmpty()
-        val api = remember(active.server.url, token) { MediariumApi.fromJellyfinSession(active.server.url, token) }
-        if (api == null) {
-            ErrorMessage("Каталог временно недоступен", null)
-        } else {
-            key(active.server.id, active.user.id, api) { HomeMediaCatalogPage(api, modifier) }
-        }
+    if (active == null) {
+        ErrorMessage("Подключитесь к Jellyfin", null)
         return
     }
-    val tabs =
-        remember {
-            listOf(
-                TabDetails(R.string.discover),
-                TabDetails(R.string.request),
-                TabDetails(R.string.search),
-                TabDetails(R.string.movies_title),
-                TabDetails(R.string.tv_shows_title),
-            )
+    key(active.server.id, active.user.id) {
+        val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
+        val store = remember(context, active.server.id, active.user.id) {
+            MediariumConnectionStore(context, active.server.id, active.user.id)
         }
-    var showHeader by rememberSaveable { mutableStateOf(true) }
-
-    TabbedPage(
-        itemId = NavDrawerItem.Discover.id,
-        tabs = tabs,
-        modifier = modifier,
-        showTabs = showHeader,
-    ) { tabIndex, tabDetails ->
-        when (tabIndex) {
-            // Discover
-            0 -> {
-                SeerrDiscoverPage(
-                    preferences = preferences,
-                    positionCallback = { showHeader = it.row < 1 },
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .focusRequester(tabDetails.contentFocusRequester),
-                )
-            }
-
-            // Requests
-            1 -> {
-                SeerrRequestsPage(
-                    focusRequesterOnEmpty = tabDetails.tabFocusRequester,
-                    positionCallback = { columns, index -> showHeader = index < columns },
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .focusRequester(tabDetails.contentFocusRequester),
-                )
-            }
-
-            // Search
-            2 -> {
-                DiscoverSearchPage(
-                    preferences = preferences,
-                    positionCallback = { columns, index -> showHeader = index < columns },
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .focusRequester(tabDetails.contentFocusRequester),
-                )
-            }
-
-            // Movies
-            3 -> {
-                DiscoverRequestGrid(
-                    viewModelKey = "movies",
-                    showTitle = false,
-                    destination =
-                        Destination.DiscoverMoreResult(
-                            DiscoverRequestType.DISCOVER_MOVIES,
-                            0,
-                        ),
-                    positionCallback = { columns, index -> showHeader = index < columns },
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .focusRequester(tabDetails.contentFocusRequester),
-                )
-            }
-
-            // TV
-            4 -> {
-                DiscoverRequestGrid(
-                    viewModelKey = "tv",
-                    showTitle = false,
-                    destination =
-                        Destination.DiscoverMoreResult(
-                            DiscoverRequestType.DISCOVER_TV,
-                            0,
-                        ),
-                    positionCallback = { columns, index -> showHeader = index < columns },
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .focusRequester(tabDetails.contentFocusRequester),
-                )
-            }
-
-            else -> {
-                ErrorMessage("Invalid tab index $tabIndex", null)
+        var configured by remember { mutableStateOf<MediariumApi?>(null) }
+        var showSetup by remember { mutableStateOf(false) }
+        var loading by remember { mutableStateOf(true) }
+        var revision by remember { mutableStateOf(0) }
+        LaunchedEffect(store, revision) {
+            loading = true
+            configured = null
+            try {
+                val saved = store.load()
+                if (saved != null) {
+                    val candidate = MediariumApi(saved.url, saved.apiKey)
+                    if (candidate.me().role in setOf("member", "viewer")) configured = candidate
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { /* allow reconfiguration without sending Jellyfin credentials */ }
+            finally { loading = false }
+        }
+        Column(modifier = modifier.fillMaxSize().padding(24.dp)) {
+            Button(onClick = { showSetup = true }, enabled = !loading) { Text("Настроить Mediarium") }
+            if (loading) Text("Проверка подключения…")
+            else configured?.let { api ->
+                key(api) { HomeMediaCatalogPage(api, Modifier.weight(1f)) }
+            } ?: Text("Укажите адрес Mediarium и ключ обычного пользователя.")
+        }
+        if (showSetup) {
+            MediariumDialog(active.server.id, active.user.id) {
+                showSetup = false
+                revision++
             }
         }
     }
+
 }
