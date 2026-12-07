@@ -177,21 +177,31 @@ class MediariumApi(
             .sortedWith(compareBy({ it.season }, { it.episode }))
     }
 
-    suspend fun releases(kind: String, libraryId: Long, season: Int? = null, episode: Int? = null): List<MediariumRelease> {
+    suspend fun releases(
+        kind: String,
+        libraryId: Long,
+        season: Int? = null,
+        episode: Int? = null,
+        query: String? = null,
+    ): MediariumReleaseSearch {
         require(libraryId > 0 && kind in setOf("movie", "tv"))
         require(kind != "tv" || (season != null && season > 0))
         require(episode == null || (kind == "tv" && episode > 0))
-        val req = request(if (kind == "movie") "movies" else "series", libraryId.toString(), "search")
+        require(query == null || query.isNotBlank())
+        val req = request(if (kind == "movie") "movies" else "series", libraryId.toString(), "search", query = query)
         val url = req.url.newBuilder().apply {
+            addQueryParameter("detail", "1")
             if (kind == "tv") {
                 addQueryParameter("season", season.toString())
                 episode?.let { addQueryParameter("episode", it.toString()) }
             }
         }.build()
-        return execute<List<MediariumRelease>?>(req.newBuilder().url(url).build()).orEmpty()
+        val answer = execute<MediariumReleaseSearch>(req.newBuilder().url(url).build())
+        val releases = answer.results
             .filter { it.protocol == "torrent" && it.validReference && it.title.isNotBlank() }
             .distinctBy { it.downloadUrl }
             .sortedWith(compareByDescending<MediariumRelease> { it.best }.thenByDescending { it.seeders ?: -1 }.thenBy { it.sizeBytes ?: Long.MAX_VALUE })
+        return answer.copy(results = releases)
     }
 
     /** Only a native server-issued release reference, never a user-entered URL.
@@ -285,6 +295,31 @@ data class MediariumRelease(
     internal val validReference: Boolean get() = Regex("rel_[0-9a-f]{32}").matches(downloadUrl)
     override fun toString(): String = "MediariumRelease(title=$title, source=$indexerName)"
 }
+
+@Serializable
+data class MediariumReleaseSearch(
+    val results: List<MediariumRelease> = emptyList(),
+    val sources: Int = 0,
+    val ignored: Int = 0,
+    val ignoredSamples: List<String> = emptyList(),
+    val searched: List<MediariumSearchedIndexer> = emptyList(),
+)
+
+@Serializable
+data class MediariumSearchedIndexer(
+    val name: String = "",
+    val status: String = "",
+    val count: Int = 0,
+    val reason: String? = null,
+    val queries: List<MediariumSearchedQuery> = emptyList(),
+)
+
+@Serializable
+data class MediariumSearchedQuery(
+    val query: String = "",
+    val count: Int = 0,
+    val failed: Boolean = false,
+)
 
 @Serializable
 private data class MediariumGrabPayload(
