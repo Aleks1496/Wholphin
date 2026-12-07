@@ -77,7 +77,9 @@ class MediariumApiTest {
             request.body!!.writeTo(buffer)
             val payload = Json.parseToJsonElement(buffer.readUtf8()).jsonObject
             assertEquals(42, payload.getValue("tmdbId").jsonPrimitive.int)
-            assertTrue(payload.getValue("searchNow").jsonPrimitive.boolean)
+            assertFalse(payload.getValue("searchNow").jsonPrimitive.boolean)
+            assertFalse(payload.getValue("monitored").jsonPrimitive.boolean)
+            assertEquals("none", payload.getValue("monitor").jsonPrimitive.content)
             seen.add(request.url.encodedPath)
             val movie = request.url.encodedPath == "/api/movies"
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
@@ -88,6 +90,53 @@ class MediariumApiTest {
         assertEquals(7L, api.addTitle(MediariumTitle("movie", 42, "Test")).id)
         assertTrue(api.addTitle(MediariumTitle("tv", 42, "Test")).requested)
         assertEquals(listOf("/api/movies", "/api/series"), seen)
+    }
+
+    @Test
+    fun manualSearchDoesNotGrabAndOnlyExplicitChoiceSendsNativeReference() = runTest {
+        val refA = "rel_" + "a".repeat(32)
+        val refB = "rel_" + "b".repeat(32)
+        val seen = mutableListOf<String>()
+        val transport = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            seen += req.method + " " + req.url.encodedPath
+            val response = when (req.url.encodedPath) {
+                "/api/series/7/search" -> {
+                    assertEquals("GET", req.method)
+                    assertEquals("2", req.url.queryParameter("season"))
+                    assertEquals("3", req.url.queryParameter("episode"))
+                    """[{"title":"Test A","protocol":"torrent","downloadUrl":"$refA","seeders":30,"sizeBytes":1000},{"title":"Test B","protocol":"torrent","downloadUrl":"$refB","seeders":2,"sizeBytes":2000,"best":true},{"title":"Unknown","protocol":"torrent","downloadUrl":"https://example.invalid/file"}]"""
+                }
+                "/api/series/7/grab" -> {
+                    assertEquals("POST", req.method)
+                    val buffer = Buffer()
+                    req.body!!.writeTo(buffer)
+                    val payload = Json.parseToJsonElement(buffer.readUtf8()).jsonObject
+                    assertEquals(refA, payload.getValue("downloadUrl").jsonPrimitive.content)
+                    assertEquals("Test A", payload.getValue("releaseTitle").jsonPrimitive.content)
+                    assertEquals(2, payload.getValue("season").jsonPrimitive.int)
+                    assertEquals(3, payload.getValue("episode").jsonPrimitive.int)
+                    assertNull(payload["replace"])
+                    """{"queueId":9}"""
+                }
+                else -> error("Unexpected native path")
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1)
+                .code(if (req.method == "POST") 202 else 200).message("OK")
+                .body(response.toResponseBody()).build()
+        }.build()
+        val api = MediariumApi("http://localhost:18265", "member-key", transport)
+        val releases = api.releases("tv", 7, 2, 3)
+        assertEquals(listOf("Test B", "Test A"), releases.map { it.title })
+        assertEquals(listOf("GET /api/series/7/search"), seen)
+        assertEquals(9L, api.grab("tv", 7, releases.last(), 2, 3).queueId)
+        assertEquals(2, seen.size)
+        try {
+            api.grab("movie", 7, MediariumRelease("Bad", "http://example.invalid/", "torrent"))
+            fail("Arbitrary download URL accepted")
+        } catch (_: IllegalArgumentException) {
+            assertEquals(2, seen.size)
+        }
     }
 
     @Test
