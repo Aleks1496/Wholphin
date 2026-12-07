@@ -79,6 +79,7 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
     var activity by remember { mutableStateOf(emptyList<MediariumTitle>()) }
     var showActivity by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<MediariumTitle?>(null) }
+    var picking by remember { mutableStateOf<MediariumTitle?>(null) }
 
     fun run(operation: String, action: suspend () -> Unit) {
         if (busy) return
@@ -121,8 +122,8 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
 
     // Poll only the visible download screen or the detail of a tracked title.
     // Keep the last successful snapshot if the service is momentarily unavailable.
-    LaunchedEffect(showActivity, selected?.kind, selected?.tmdbId, selected?.inLibrary) {
-        while (showActivity || selected?.inLibrary == true) {
+    LaunchedEffect(showActivity, selected?.kind, selected?.tmdbId, selected?.inLibrary, picking) {
+        while (picking == null && (showActivity || selected?.inLibrary == true)) {
             if (!busy) {
                 try { refreshActivity() }
                 catch (e: CancellationException) { throw e }
@@ -132,9 +133,19 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
         }
     }
 
-    BackHandler(enabled = selected != null) { selected = null }
+    BackHandler(enabled = selected != null && picking == null) { selected = null }
     LaunchedEffect(Unit) { focus.tryRequestFocus() }
     LaunchedEffect(selected?.kind, selected?.tmdbId) { if (selected != null) confirmFocus.tryRequestFocus() }
+
+    picking?.let { title ->
+        MediariumReleasePicker(api, title, onClose = { picking = null }, onQueued = {
+            picking = null
+            selected = null
+            showActivity = true
+            run("activity") { refreshActivity() }
+        })
+        return
+    }
 
     Column(modifier = modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Поиск фильмов и сериалов", style = MaterialTheme.typography.headlineSmall)
@@ -169,34 +180,12 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
                 Text(it, maxLines = 7, overflow = TextOverflow.Ellipsis)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!title.inLibrary) Button(modifier = Modifier.focusRequester(confirmFocus), enabled = !busy, onClick = {
-                    run("add") {
-                        // Do not automatically replay a write whose result is unknown.
-                        try {
-                            api.addTitle(title)
-                            results = results.map { if (it.kind == title.kind && it.tmdbId == title.tmdbId) it.copy(inLibrary = true) else it }
-                            message = "Добавлено. Проверяйте состояние в разделе загрузок."
-                            selected = title.copy(inLibrary = true, status = "missing")
-                        } catch (e: MediariumHttpException) {
-                            if (e.status != 409) throw e
-                            results = results.map { if (it.kind == title.kind && it.tmdbId == title.tmdbId) it.copy(inLibrary = true) else it }
-                            selected = title.copy(inLibrary = true, status = "missing")
-                            message = "Уже добавлено."
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            selected = null
-                            // Reconcile without issuing a second write.
-                            val refreshed = try { api.search(title.title) } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { emptyList() }
-                            if (refreshed.any { it.kind == title.kind && it.tmdbId == title.tmdbId && it.inLibrary }) {
-                                results = results.map { if (it.kind == title.kind && it.tmdbId == title.tmdbId) it.copy(inLibrary = true) else it }
-                                selected = refreshed.first { it.kind == title.kind && it.tmdbId == title.tmdbId }
-                                message = "Добавление подтверждено сервером."
-                            } else throw e
-                        }
-                    }
-                }) { Text("Добавить") }
-                Button(modifier = if (title.inLibrary) Modifier.focusRequester(confirmFocus) else Modifier, enabled = !busy, onClick = { selected = null }) { Text("Назад") }
+                if (!title.inLibrary || title.kind == "tv" || title.status in setOf("missing", "failed", "stopped")) {
+                    Button(modifier = Modifier.focusRequester(confirmFocus), enabled = !busy, onClick = {
+                        picking = title
+                    }) { Text("Выбрать раздачу") }
+                }
+                Button(modifier = if (title.inLibrary && title.kind != "tv" && title.status !in setOf("missing", "failed", "stopped")) Modifier.focusRequester(confirmFocus) else Modifier, enabled = !busy, onClick = { selected = null }) { Text("Назад") }
             }
                 }
             }
