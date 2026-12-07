@@ -1,6 +1,8 @@
 package com.github.damontecres.wholphin.test
 
+import com.github.damontecres.wholphin.services.HomeMediaUpdater
 import com.github.damontecres.wholphin.services.getDownloadUrl
+import com.github.damontecres.wholphin.util.Version
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -36,6 +38,41 @@ class TestUpdateChecker {
         val assets = Json.parseToJsonElement("""[{"name":"Wholphin-debug.apk","browser_download_url":"https://github.com/Aleks1496/Wholphin/releases/download/v0.1.31/Wholphin-debug.apk"},{"name":"Wholphin-release.apk","browser_download_url":"https://github.com/Aleks1496/Wholphin/releases/download/v0.1.31/Wholphin-release.apk"}]""").jsonArray
         Assert.assertEquals("https://github.com/Aleks1496/Wholphin/releases/download/v0.1.31/Wholphin-debug.apk", getDownloadUrl(assets, false, listOf("arm64-v8a"), homeMedia = true))
         Assert.assertEquals("https://github.com/Aleks1496/Wholphin/releases/download/v0.1.31/Wholphin-release.apk", getDownloadUrl(assets, false, listOf("arm64-v8a")))
+    }
+
+    @Test
+    fun `Home-media latest manifest resolves a canonical release without API metadata`() {
+        val manifest = HomeMediaUpdater.Manifest(
+            format = "HMDIFF01",
+            application_id = HomeMediaUpdater.PACKAGE,
+            target_version_code = 43,
+            target_sha256 = "a".repeat(64),
+            target_bytes = 126_000_000,
+            patches = emptyList(),
+        )
+
+        val release = HomeMediaUpdater.releaseFromManifest(manifest)
+
+        Assert.assertEquals(Version(0, 1, 43), release.version)
+        Assert.assertEquals(
+            "https://github.com/Aleks1496/Wholphin/releases/download/v0.1.43/Wholphin-debug.apk",
+            release.downloadUrl,
+        )
+        Assert.assertNull(release.publishedAt)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `Home-media latest manifest rejects a different application id`() {
+        HomeMediaUpdater.releaseFromManifest(
+            HomeMediaUpdater.Manifest(
+                format = "HMDIFF01",
+                application_id = "com.example.other",
+                target_version_code = 43,
+                target_sha256 = "a".repeat(64),
+                target_bytes = 126_000_000,
+                patches = emptyList(),
+            ),
+        )
     }
 
     @Test
