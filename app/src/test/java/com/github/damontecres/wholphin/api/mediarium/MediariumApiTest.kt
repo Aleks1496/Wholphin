@@ -161,6 +161,27 @@ class MediariumApiTest {
     }
 
     @Test
+    fun unavailableQueueDoesNotEraseLibraryOrInventProgress() = runTest {
+        val transport = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath
+            val code = if (path == "/api/queue") 503 else 200
+            val body = when (path) {
+                "/api/movies" -> """[{"id":7,"tmdbId":42,"title":"Test","status":"missing"}]"""
+                "/api/series" -> """[{"id":7,"tmdbId":43,"title":"Show","episodeCount":3,"downloadedCount":3}]"""
+                "/api/queue" -> "{}"
+                else -> error("Unexpected native path")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(code).message("Response").body(body.toResponseBody()).build()
+        }.build()
+        val rows = MediariumApi("http://localhost:18265", "test", transport).library()
+        assertEquals("missing", rows.single { it.kind == "movie" }.status)
+        assertEquals("downloaded", rows.single { it.kind == "tv" }.status)
+        assertTrue(rows.all { it.progressPct == null })
+    }
+
+    @Test
     fun neverRetriesTitleWriteAfterTransportFailure() = runTest {
         var calls = 0
         val transport = OkHttpClient.Builder().addInterceptor {
