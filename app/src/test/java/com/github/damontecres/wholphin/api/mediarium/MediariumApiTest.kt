@@ -206,6 +206,56 @@ class MediariumApiTest {
     }
 
     @Test
+    fun parsesLiveReleaseSearchWhenOptionalDiagnosticsAreNull() = runTest {
+        val reference = "rel_" + "a".repeat(32)
+        val transport = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            assertEquals("/api/movies/42/search", request.url.encodedPath)
+            assertEquals("1", request.url.queryParameter("detail"))
+            val body = """
+                {
+                  "results": [{
+                    "title": "Из Парижа с любовью / From Paris with Love (2009) [1080p] BDRip",
+                    "downloadUrl": "$reference",
+                    "protocol": "torrent",
+                    "indexerName": "NoNaMe Club",
+                    "sizeBytes": 17078980803,
+                    "seeders": 6,
+                    "peers": 8
+                  }],
+                  "sources": 3,
+                  "ignored": null,
+                  "ignoredSamples": [],
+                  "searched": [{
+                    "name": "NoNaMe Club",
+                    "status": "empty",
+                    "count": 0,
+                    "reason": null,
+                    "queries": [{
+                      "query": "From Paris with Love",
+                      "count": 14,
+                      "failed": null
+                    }]
+                  }]
+                }
+            """.trimIndent()
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(body.toResponseBody()).build()
+        }.build()
+
+        val result = MediariumApi("http://localhost:18265", "member-key", transport)
+            .releases("movie", 42)
+
+        assertEquals(3, result.sources)
+        assertNull(result.ignored)
+        assertEquals(1, result.results.size)
+        assertEquals(reference, result.results.single().downloadUrl)
+        assertEquals(17078980803L, result.results.single().sizeBytes)
+        assertEquals(6, result.results.single().seeders)
+        assertNull(result.searched.single().queries.single().failed)
+    }
+
+    @Test
     fun artworkNeverSendsKeyToExternalHost() {
         val api = MediariumApi("http://localhost:18265", "member-key")
         val req = api.posterRequest("https://image.tmdb.org/t/p/w500/gf6DpDaOB8B84wYNIFlwCVALhKx.jpg")!!
