@@ -24,6 +24,8 @@ import com.github.damontecres.wholphin.api.mediarium.MediariumApi
 import com.github.damontecres.wholphin.api.mediarium.MediariumEpisodeChoice
 import com.github.damontecres.wholphin.api.mediarium.MediariumHttpException
 import com.github.damontecres.wholphin.api.mediarium.MediariumRelease
+import com.github.damontecres.wholphin.api.mediarium.MediariumReleaseSearch
+import com.github.damontecres.wholphin.api.mediarium.MediariumSearchedIndexer
 import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
 import com.github.damontecres.wholphin.ui.components.Button
 import kotlinx.coroutines.CancellationException
@@ -43,6 +45,8 @@ internal fun MediariumReleasePicker(
     var season by remember { mutableStateOf<Int?>(null) }
     var episode by remember { mutableStateOf<Int?>(null) }
     var rows by remember { mutableStateOf<List<MediariumRelease>?>(null) }
+    var searchInfo by remember { mutableStateOf<MediariumReleaseSearch?>(null) }
+    var manualSearch by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<MediariumRelease?>(null) }
     var busy by remember { mutableStateOf(true) }
     var uncertain by remember { mutableStateOf(false) }
@@ -77,8 +81,11 @@ internal fun MediariumReleasePicker(
             } else {
                 val id = requireNotNull(prepared.id)
                 libraryId = id
-                if (title.kind == "movie") rows = api.releases(title.kind, id)
-                else episodes = api.seasons(id)
+                if (title.kind == "movie") {
+                    val result = api.releases(title.kind, id)
+                    searchInfo = result
+                    rows = result.results
+                } else episodes = api.seasons(id)
             }
         } catch (e: CancellationException) { throw e }
         catch (e: Exception) { message = errorText(e) }
@@ -103,12 +110,18 @@ internal fun MediariumReleasePicker(
             Button(enabled = !busy, onClick = onClose) { Text("Назад") }
             if (title.kind == "tv" && season != null && !uncertain) {
                 Button(enabled = !busy, onClick = {
-                    season = null; episode = null; rows = null; selected = null
+                    season = null; episode = null; rows = null; searchInfo = null; selected = null
                 }) { Text("Сезоны") }
             }
         }
         if (busy) Text("Загрузка данных…")
         if (message.isNotBlank()) Text(message)
+        if (manualSearch) {
+            Text(
+                "Показаны результаты по названию без строгой проверки года. Перед скачиванием проверьте название и год.",
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         if (uncertain) {
             Text("Результат отправки неизвестен. Проверьте загрузки перед повторным выбором.")
             Button(enabled = !busy, onClick = onQueued) { Text("Открыть загрузки") }
@@ -137,9 +150,36 @@ internal fun MediariumReleasePicker(
         } else if (rows != null) {
             val found = rows.orEmpty()
             Text("Найдено: ${found.size}")
-            if (found.isEmpty() && !busy) Text("Подходящих раздач не найдено.")
+            if (found.isEmpty() && !busy) {
+                Text(if (manualSearch) "По этому запросу раздач не найдено." else "Подходящих раздач не найдено.")
+                val diagnostics = searchInfo
+                if (!manualSearch && title.kind == "movie" && diagnostics != null && diagnostics.ignored > 0) {
+                    Text("Источники вернули ${diagnostics.ignored} кандидатов, но сервер отклонил их при строгом сопоставлении названия и года.")
+                    diagnostics.searched.forEach { source ->
+                        Text("${source.name}: ${sourceResultText(source)}", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Button(enabled = !busy && libraryId != null, onClick = {
+                        run {
+                            val result = api.releases("movie", requireNotNull(libraryId), query = title.title)
+                            searchInfo = result
+                            rows = result.results
+                            manualSearch = true
+                        }
+                    }) { Text("Показать совпадения по названию") }
+                }
+            }
             Button(enabled = !busy && libraryId != null, onClick = {
-                run { rows = api.releases(title.kind, requireNotNull(libraryId), season, episode) }
+                run {
+                    val result = api.releases(
+                        title.kind,
+                        requireNotNull(libraryId),
+                        season,
+                        episode,
+                        query = if (manualSearch) title.title else null,
+                    )
+                    searchInfo = result
+                    rows = result.results
+                }
             }) { Text("Обновить список") }
             LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(found, key = { it.downloadUrl }) { release ->
@@ -166,18 +206,37 @@ internal fun MediariumReleasePicker(
                 Text("Сезон $season")
                 Button(enabled = !busy, onClick = {
                     episode = null
-                    run { rows = api.releases("tv", requireNotNull(libraryId), season) }
+                    run {
+                        val result = api.releases("tv", requireNotNull(libraryId), season)
+                        searchInfo = result
+                        rows = result.results
+                    }
                 }) { Text("Раздачи всего сезона") }
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(episodes.filter { it.season == season && it.status != "downloaded" }, key = { it.episode }) { ep ->
                         Button(enabled = !busy, onClick = {
                             episode = ep.episode
-                            run { rows = api.releases("tv", requireNotNull(libraryId), season, ep.episode) }
+                            run {
+                                val result = api.releases("tv", requireNotNull(libraryId), season, ep.episode)
+                                searchInfo = result
+                                rows = result.results
+                            }
                         }) { Text("Серия ${ep.episode} · ${ep.title}") }
                     }
                 }
             }
         }
+    }
+}
+
+private fun sourceResultText(source: MediariumSearchedIndexer): String {
+    val rawCount = source.queries.sumOf { it.count }
+    return when {
+        source.status == "failed" -> source.reason ?: "Источник не ответил"
+        source.status == "skipped" -> source.reason ?: "Источник пропущен"
+        rawCount > 0 && source.count == 0 -> "${rawCount} результатов не прошло сопоставление"
+        source.count > 0 -> "${source.count} подходящих раздач"
+        else -> "Ничего не найдено"
     }
 }
 
