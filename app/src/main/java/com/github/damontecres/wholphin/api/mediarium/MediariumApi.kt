@@ -42,8 +42,8 @@ class MediariumApi(
         .followRedirects(false)
         .followSslRedirects(false)
         .connectTimeout(5, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
-        .callTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(40, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
         .build()
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -144,13 +144,62 @@ class MediariumApi(
             "tv" -> "series"
             else -> throw IllegalArgumentException("Unsupported media kind")
         }
-        val payload = MediariumAddPayload(title.tmdbId, searchNow = true)
+        val payload = MediariumAddPayload(title.tmdbId, searchNow = false, monitored = false, monitor = "none", noUpgrade = true)
         val req = request(endpoint).newBuilder()
             .post(json.encodeToString(payload).toRequestBody("application/json".toMediaType()))
             .build()
         return execute<MediariumAddResult>(req).also {
             check(it.requested || (it.id ?: 0) > 0) { "Unrecognized add response" }
         }
+    }
+
+    /** Register only a title, never start a download. Resolve a duplicate by typed TMDB ID. */
+    suspend fun prepareTitle(title: MediariumTitle): MediariumAddResult {
+        require(title.tmdbId > 0 && title.kind in setOf("movie", "tv"))
+        if (!title.inLibrary) {
+            try { return addTitle(title) }
+            catch (e: MediariumHttpException) { if (e.status != 409) throw e }
+        }
+        val row = library().singleOrNull { it.kind == title.kind && it.tmdbId == title.tmdbId }
+            ?: throw IOException("Title not found in library")
+        return MediariumAddResult(id = row.id, status = row.status)
+    }
+
+    suspend fun seasons(libraryId: Long): List<MediariumEpisodeChoice> {
+        require(libraryId > 0)
+        return execute<MediariumSeriesDetail>(request("series", libraryId.toString())).episodes
+            .filter { it.season > 0 && it.episode > 0 }.distinctBy { it.season to it.episode }
+            .sortedWith(compareBy({ it.season }, { it.episode }))
+    }
+
+    suspend fun releases(kind: String, libraryId: Long, season: Int? = null, episode: Int? = null): List<MediariumRelease> {
+        require(libraryId > 0 && kind in setOf("movie", "tv"))
+        require(kind != "tv" || (season != null && season > 0))
+        require(episode == null || (kind == "tv" && episode > 0))
+        val req = request(if (kind == "movie") "movies" else "series", libraryId.toString(), "search")
+        val url = req.url.newBuilder().apply {
+            if (kind == "tv") {
+                addQueryParameter("season", season.toString())
+                episode?.let { addQueryParameter("episode", it.toString()) }
+            }
+        }.build()
+        return execute<List<MediariumRelease>?>(req.newBuilder().url(url).build()).orEmpty()
+            .filter { it.protocol == "torrent" && it.validReference && it.title.isNotBlank() }
+            .distinctBy { it.downloadUrl }
+            .sortedWith(compareByDescending<MediariumRelease> { it.best }.thenByDescending { it.seeders ?: -1 }.thenBy { it.sizeBytes ?: Long.MAX_VALUE })
+    }
+
+    /** Only a native server-issued release reference, never a user-entered URL.
+     * Do not enable replacement of existing files or retry the POST automatically.
+     */
+    suspend fun grab(kind: String, libraryId: Long, release: MediariumRelease, season: Int? = null, episode: Int? = null): MediariumGrabResult {
+        require(libraryId > 0 && kind in setOf("movie", "tv") && release.protocol == "torrent" && release.validReference)
+        require(kind != "tv" || (season != null && season > 0))
+        require(episode == null || (kind == "tv" && episode > 0))
+        val payload = MediariumGrabPayload(release.title, release.downloadUrl, release.sizeBytes?.coerceAtLeast(0) ?: 0, "torrent", season, episode)
+        val req = request(if (kind == "movie") "movies" else "series", libraryId.toString(), "grab").newBuilder()
+            .post(json.encodeToString(payload).toRequestBody("application/json".toMediaType())).build()
+        return execute<MediariumGrabResult>(req).also { check(it.queueId > 0) }
     }
 
     suspend fun library(): List<MediariumLibraryItem> {
@@ -186,7 +235,51 @@ class MediariumApi(
 private data class MediariumAddPayload(
     val tmdbId: Int,
     val searchNow: Boolean,
+    val monitored: Boolean,
+    val monitor: String,
+    val noUpgrade: Boolean,
 )
+
+@Serializable
+private data class MediariumSeriesDetail(val episodes: List<MediariumEpisodeChoice> = emptyList())
+
+@Serializable
+data class MediariumEpisodeChoice(val season: Int, val episode: Int, val title: String = "", val status: String? = null)
+
+@Serializable
+data class MediariumRelease(
+    val title: String,
+    val downloadUrl: String,
+    val protocol: String,
+    val indexerName: String = "",
+    val sizeBytes: Long? = null,
+    val seeders: Int? = null,
+    val peers: Int? = null,
+    val resolution: String? = null,
+    val source: String? = null,
+    val codec: String? = null,
+    val language: String? = null,
+    val best: Boolean = false,
+    val rejections: List<String>? = null,
+    val blocklisted: Boolean = false,
+    val belowMinSeeders: Boolean = false,
+) {
+    internal val validReference: Boolean get() = Regex("rel_[0-9a-f]{32}").matches(downloadUrl)
+    override fun toString(): String = "MediariumRelease(title=$title, source=$indexerName)"
+}
+
+@Serializable
+private data class MediariumGrabPayload(
+    val releaseTitle: String,
+    val downloadUrl: String,
+    val sizeBytes: Long,
+    val protocol: String,
+    val season: Int? = null,
+    val episode: Int? = null,
+)
+
+@Serializable
+data class MediariumGrabResult(val queueId: Long)
 
 @Serializable
 data class MediariumAddResult(
