@@ -300,7 +300,10 @@ data class MediariumRelease(
 data class MediariumReleaseSearch(
     val results: List<MediariumRelease> = emptyList(),
     val sources: Int = 0,
-    val ignored: Int = 0,
+    // The native API may explicitly return null for diagnostics on a manual query.
+    // Nullable properties preserve the successful release response instead of
+    // failing kotlinx.serialization while decoding optional diagnostic metadata.
+    val ignored: Int? = 0,
     val ignoredSamples: List<String> = emptyList(),
     val searched: List<MediariumSearchedIndexer> = emptyList(),
 )
@@ -318,7 +321,8 @@ data class MediariumSearchedIndexer(
 data class MediariumSearchedQuery(
     val query: String = "",
     val count: Int = 0,
-    val failed: Boolean = false,
+    // The server emits failed=null for successful queries on some indexers.
+    val failed: Boolean? = false,
 )
 
 @Serializable
