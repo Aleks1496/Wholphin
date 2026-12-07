@@ -1,0 +1,194 @@
+package com.github.damontecres.wholphin.ui.discover
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import com.github.damontecres.wholphin.api.mediarium.MediariumApi
+import com.github.damontecres.wholphin.api.mediarium.MediariumEpisodeChoice
+import com.github.damontecres.wholphin.api.mediarium.MediariumHttpException
+import com.github.damontecres.wholphin.api.mediarium.MediariumRelease
+import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
+import com.github.damontecres.wholphin.ui.components.Button
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+@Composable
+internal fun MediariumReleasePicker(
+    api: MediariumApi,
+    title: MediariumTitle,
+    onClose: () -> Unit,
+    onQueued: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var libraryId by remember { mutableStateOf<Long?>(null) }
+    var episodes by remember { mutableStateOf(emptyList<MediariumEpisodeChoice>()) }
+    var season by remember { mutableStateOf<Int?>(null) }
+    var episode by remember { mutableStateOf<Int?>(null) }
+    var rows by remember { mutableStateOf<List<MediariumRelease>?>(null) }
+    var selected by remember { mutableStateOf<MediariumRelease?>(null) }
+    var busy by remember { mutableStateOf(true) }
+    var uncertain by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+
+    fun errorText(e: Exception): String = when {
+        e is MediariumHttpException && e.status in setOf(401, 403) ->
+            "Нет разрешения на выбор раздачи либо результат устарел. Проверьте права пользователя."
+        e is MediariumHttpException && e.status == 409 -> "Загрузка уже существует. Проверьте раздел загрузок."
+        else -> "Не удалось получить ответ сервера."
+    }
+
+    fun run(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        message = ""
+        scope.launch {
+            try { action() }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { message = errorText(e) }
+            finally { busy = false }
+        }
+    }
+
+    LaunchedEffect(api, title.kind, title.tmdbId) {
+        try {
+            val prepared = api.prepareTitle(title)
+            if (prepared.requested) {
+                message = "Заявка требует одобрения администратора."
+            } else if (prepared.status in setOf("queued", "downloading", "importing", "paused", "downloaded", "available", "completed") && title.kind == "movie") {
+                message = "Фильм уже загружен или находится в очереди."
+            } else {
+                val id = requireNotNull(prepared.id)
+                libraryId = id
+                if (title.kind == "movie") rows = api.releases(title.kind, id)
+                else episodes = api.seasons(id)
+            }
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) { message = errorText(e) }
+        finally { busy = false }
+    }
+
+    BackHandler {
+        if (!busy) {
+            when {
+                selected != null -> selected = null
+                rows != null && title.kind == "tv" && !uncertain -> { rows = null; episode = null }
+                season != null && rows == null -> season = null
+                else -> onClose()
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(title.title, style = MaterialTheme.typography.headlineSmall)
+        Text("Выбор раздачи", style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = !busy, onClick = onClose) { Text("Назад") }
+            if (title.kind == "tv" && season != null && !uncertain) {
+                Button(enabled = !busy, onClick = {
+                    season = null; episode = null; rows = null; selected = null
+                }) { Text("Сезоны") }
+            }
+        }
+        if (busy) Text("Загрузка данных…")
+        if (message.isNotBlank()) Text(message)
+        if (uncertain) {
+            Text("Результат отправки неизвестен. Проверьте загрузки перед повторным выбором.")
+            Button(enabled = !busy, onClick = onQueued) { Text("Открыть загрузки") }
+        } else if (selected != null) {
+            val release = requireNotNull(selected)
+            Text(release.title, style = MaterialTheme.typography.titleMedium)
+            Text(releaseDescription(release))
+            if (release.blocklisted || release.belowMinSeeders || !release.rejections.isNullOrEmpty())
+                Text("Сервер отметил ограничения: " + release.rejections.orEmpty().joinToString("; "), color = MaterialTheme.colorScheme.error)
+            Text("Скачать именно эту раздачу? Существующие файлы не заменяются.")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(enabled = !busy, onClick = {
+                    run {
+                        try {
+                            api.grab(title.kind, requireNotNull(libraryId), release, season, episode)
+                            onQueued()
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: MediariumHttpException) {
+                            if (e.status == 409 || e.status >= 500) uncertain = true
+                            throw e
+                        } catch (e: Exception) { uncertain = true; throw e }
+                    }
+                }) { Text("Скачать") }
+                Button(enabled = !busy, onClick = { selected = null }) { Text("Отмена") }
+            }
+        } else if (rows != null) {
+            val found = rows.orEmpty()
+            Text("Найдено: ${found.size}")
+            if (found.isEmpty() && !busy) Text("Подходящих раздач не найдено.")
+            Button(enabled = !busy && libraryId != null, onClick = {
+                run { rows = api.releases(title.kind, requireNotNull(libraryId), season, episode) }
+            }) { Text("Обновить список") }
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(found, key = { it.downloadUrl }) { release ->
+                    Button(enabled = !busy, onClick = { selected = release }) {
+                        Column(Modifier.fillMaxWidth().padding(5.dp)) {
+                            if (release.best) Text("Рекомендуется сервером")
+                            Text(release.title)
+                            Text(releaseDescription(release), style = MaterialTheme.typography.bodySmall)
+                            if (release.blocklisted || release.belowMinSeeders || !release.rejections.isNullOrEmpty())
+                                Text("Есть ограничения профиля / доступности", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        } else if (title.kind == "tv" && libraryId != null) {
+            if (season == null) {
+                Text("Выберите сезон")
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(episodes.map { it.season }.distinct()) { number ->
+                        Button(enabled = !busy, onClick = { season = number }) { Text("Сезон $number") }
+                    }
+                }
+            } else {
+                Text("Сезон $season")
+                Button(enabled = !busy, onClick = {
+                    episode = null
+                    run { rows = api.releases("tv", requireNotNull(libraryId), season) }
+                }) { Text("Раздачи всего сезона") }
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(episodes.filter { it.season == season && it.status != "downloaded" }, key = { it.episode }) { ep ->
+                        Button(enabled = !busy, onClick = {
+                            episode = ep.episode
+                            run { rows = api.releases("tv", requireNotNull(libraryId), season, ep.episode) }
+                        }) { Text("Серия ${ep.episode} · ${ep.title}") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun releaseDescription(release: MediariumRelease): String {
+    val bytes = release.sizeBytes
+    val size = when {
+        bytes == null || bytes <= 0 -> "Размер неизвестен"
+        bytes >= 1024L * 1024 * 1024 -> String.format(Locale.getDefault(), "%.2f ГиБ", bytes / 1073741824.0)
+        else -> String.format(Locale.getDefault(), "%.0f МиБ", bytes / 1048576.0)
+    }
+    return listOfNotNull(size, "Сиды: ${release.seeders?.takeIf { it >= 0 } ?: "—"}",
+        release.resolution, release.source, release.codec, release.language, release.indexerName.takeIf { it.isNotBlank() })
+        .filter { it.isNotBlank() }.joinToString(" · ")
+}
