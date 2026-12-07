@@ -25,7 +25,6 @@ class MediariumApi(
     serverUrl: String,
     private val apiKey: String,
     httpClient: OkHttpClient = OkHttpClient(),
-    private val jellyfinSession: Boolean = false,
 ) {
     private val base = requireNotNull(serverUrl.trim().toHttpUrlOrNull()) {
         "Enter an HTTP or HTTPS server URL"
@@ -59,7 +58,7 @@ class MediariumApi(
         return Request.Builder().url(url).header("Accept", "application/json").header("Connection", "close").apply {
             if (authenticated) {
                 require(apiKey.isNotBlank()) { "API key is required" }
-                header(if (jellyfinSession) "X-Emby-Token" else "X-Api-Key", apiKey)
+                header("X-Api-Key", apiKey)
             }
         }.build()
     }
@@ -128,7 +127,7 @@ class MediariumApi(
         }
     }
 
-    suspend fun version(): MediariumVersion = execute(request("version", authenticated = jellyfinSession))
+    suspend fun version(): MediariumVersion = execute(request("version", authenticated = false))
     suspend fun me(): MediariumUser = execute(request("auth", "me"))
     suspend fun search(query: String): List<MediariumTitle> {
         require(query.isNotBlank())
@@ -154,30 +153,33 @@ class MediariumApi(
         }
     }
 
-    suspend fun library(): List<MediariumLibraryItem> = execute<List<MediariumLibraryItem>?>(request("home", "library")).orEmpty()
+    suspend fun library(): List<MediariumLibraryItem> {
+        val movies = execute<List<NativeLibraryRow>?>(request("movies")).orEmpty()
+        val shows = execute<List<NativeLibraryRow>?>(request("series")).orEmpty()
+        // Queue is optional. Do not lose library metadata when the engine is unavailable.
+        val jobs = try { queue() } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: IOException) { emptyList() }
+        return listOf("movie" to movies, "tv" to shows).flatMap { (kind, rows) ->
+            rows.filter { it.id > 0 && it.tmdbId > 0 && (it.copyOf ?: 0L) == 0L }.map { row ->
+                val job = jobs.firstOrNull {
+                    (if (kind == "movie") it.movieId else it.seriesId) == row.id &&
+                        it.status in setOf("queued", "downloading", "importing", "paused", "failed", "stopped", "conflict")
+                }
+                val status = when {
+                    job != null -> job.status
+                    kind == "tv" && (row.episodeCount ?: 0) > 0 && row.downloadedCount == row.episodeCount -> "downloaded"
+                    kind == "tv" && (row.downloadedCount ?: 0) > 0 -> "partial"
+                    else -> row.status ?: "missing"
+                }
+                MediariumLibraryItem(row.id, kind, row.tmdbId, row.title, status,
+                    row.year, row.posterUrl, row.overview, job?.progressPct, row.episodeCount, row.downloadedCount)
+            }
+        }
+    }
     suspend fun requests(): MediariumRequests = execute(request("requests"))
     suspend fun queue(): List<MediariumQueueItem> = execute<List<MediariumQueueItem>?>(request("queue")).orEmpty()
 
-    companion object {
-        /** This private Home-media build only forwards the existing Jellyfin
-         * token to its explicitly configured companion on the same LAN host.
-         * Do not infer a gateway from arbitrary remote servers.
-         */
-        fun gatewayUrl(serverUrl: String): String? {
-            val server = serverUrl.trim().toHttpUrlOrNull() ?: return null
-            if (server.scheme != "http" || server.host != "10.4.222.127" ||
-                server.port != 8096 || server.encodedPath != "/" ||
-                server.username.isNotEmpty() || server.password.isNotEmpty() ||
-                server.query != null || server.fragment != null
-            ) return null
-            return server.newBuilder().port(8266).build().toString()
-        }
 
-        fun fromJellyfinSession(serverUrl: String, token: String, transport: OkHttpClient = OkHttpClient()): MediariumApi? =
-            gatewayUrl(serverUrl)?.takeIf { token.isNotBlank() }?.let {
-                MediariumApi(it, token, transport, jellyfinSession = true)
-            }
-    }
 }
 
 @Serializable
@@ -232,10 +234,26 @@ data class MediariumQueueItem(
     val status: String,
     val tmdbId: Int? = null,
     val progressPct: Double? = null,
+    val movieId: Long? = null,
+    val seriesId: Long? = null,
 ) {
     val displayPercent: Int?
         get() = progressPct?.takeIf { it.isFinite() && it in 0.0..100.0 }?.toInt()
 }
+
+@Serializable
+private data class NativeLibraryRow(
+    val id: Long,
+    val tmdbId: Int,
+    val title: String,
+    val status: String? = null,
+    val year: Int = 0,
+    val posterUrl: String? = null,
+    val overview: String? = null,
+    val episodeCount: Int? = null,
+    val downloadedCount: Int? = null,
+    val copyOf: Long? = null,
+)
 
 @Serializable
 data class MediariumLibraryItem(
