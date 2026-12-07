@@ -118,7 +118,7 @@ internal fun MediariumReleasePicker(
         if (message.isNotBlank()) Text(message)
         if (manualSearch) {
             Text(
-                "Показаны результаты по названию без строгой проверки года. Перед скачиванием проверьте название и год.",
+                "Показаны все результаты по запросу без строгой проверки названия и года. Перед скачиванием проверьте релиз.",
                 color = MaterialTheme.colorScheme.error,
             )
         }
@@ -165,7 +165,7 @@ internal fun MediariumReleasePicker(
                             rows = result.results
                             manualSearch = true
                         }
-                    }) { Text("Показать совпадения по названию") }
+                    }) { Text("Показать результаты по названию (ручной поиск)") }
                 }
             }
             Button(enabled = !busy && libraryId != null, onClick = {
