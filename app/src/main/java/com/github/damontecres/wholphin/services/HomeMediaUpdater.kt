@@ -14,6 +14,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import timber.log.Timber
+import com.github.damontecres.wholphin.util.Version
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -26,6 +27,8 @@ internal class HomeMediaUpdater(
     companion object {
         const val BASE = "https://github.com/Aleks1496/Wholphin/releases/download/"
         const val PACKAGE = "com.github.damontecres.wholphin.homemedia.debug"
+        const val LATEST_MANIFEST_URL = "https://github.com/Aleks1496/Wholphin/releases/latest/download/update-manifest.json"
+        const val LEGACY_API_UPDATE_URL = "https://api.github.com/repos/Aleks1496/Wholphin/releases/latest"
         private val hashPattern = Regex("[0-9a-f]{64}")
         private val tagPattern = Regex("v0\\.1\\.[0-9]+")
         private val assetPattern = Regex("Wholphin-from-[0-9]+-to-[0-9]+\\.hmdiff")
@@ -34,6 +37,26 @@ internal class HomeMediaUpdater(
             context.packageName == PACKAGE &&
                 tagPattern.matches(release.version.toString()) &&
                 release.downloadUrl == BASE + release.version + "/Wholphin-debug.apk"
+
+        /**
+         * Convert the public latest-release manifest into the same Release model used by the UI.
+         * Home-media versions use versionCode N == versionName 0.1.N.
+         */
+        internal fun releaseFromManifest(manifest: Manifest): Release {
+            require(manifest.format == "HMDIFF01" && manifest.application_id == PACKAGE)
+            require(manifest.target_version_code > 0)
+            require(manifest.target_bytes in 1..ApkDelta.MAX_APK_BYTES)
+            require(hashPattern.matches(manifest.target_sha256))
+            val version = Version(0, 1, manifest.target_version_code)
+            require(tagPattern.matches(version.toString()))
+            return Release(
+                version = version,
+                downloadUrl = BASE + version + "/Wholphin-debug.apk",
+                publishedAt = null,
+                body = "Home-media preview update",
+                notes = emptyList(),
+            )
+        }
     }
 
     @Serializable
@@ -77,11 +100,13 @@ internal class HomeMediaUpdater(
 
     private val http = client.newBuilder().callTimeout(10, TimeUnit.MINUTES).readTimeout(45, TimeUnit.SECONDS).build()
 
-    private fun loadManifest(url: String, target: Int): Manifest? =
+    private fun loadManifest(url: String, target: Int? = null): Manifest? =
         try {
             http.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                if (!response.isSuccessful) null
-                else {
+                if (!response.isSuccessful) {
+                    Timber.w("Update manifest request failed: HTTP ${response.code}")
+                    null
+                } else {
                     val source = response.body.source()
                     val buffer = okio.Buffer()
                     while (true) {
@@ -91,7 +116,8 @@ internal class HomeMediaUpdater(
                     }
                     val result = Json { ignoreUnknownKeys = true }.decodeFromString<Manifest>(buffer.readUtf8())
                     require(result.format == "HMDIFF01" && result.application_id == PACKAGE)
-                    require(result.target_version_code == target && result.target_bytes in 1..ApkDelta.MAX_APK_BYTES)
+                    require(result.target_version_code > 0 && (target == null || result.target_version_code == target))
+                    require(result.target_bytes in 1..ApkDelta.MAX_APK_BYTES)
                     require(hashPattern.matches(result.target_sha256))
                     result
                 }
@@ -99,9 +125,19 @@ internal class HomeMediaUpdater(
         } catch (ex: CancellationException) {
             throw ex
         } catch (ex: Exception) {
-            Timber.w(ex, "Delta manifest unavailable; using full APK")
+            Timber.w(ex, "Update manifest unavailable")
             null
         }
+
+    /** Fetch the latest release without consuming GitHub's unauthenticated REST API quota. */
+    fun latestRelease(): Release? =
+        loadManifest(LATEST_MANIFEST_URL)?.let(::releaseFromManifest)
+
+    /** Resolve a known Home-media release from its version-specific manifest. */
+    fun release(version: Version): Release? {
+        if (!tagPattern.matches(version.toString())) return null
+        return loadManifest(BASE + version + "/update-manifest.json", version.patch)?.let(::releaseFromManifest)
+    }
 
     private suspend fun download(
         url: String,
