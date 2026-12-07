@@ -28,6 +28,45 @@ class MediariumApiTest {
     }
 
     @Test
+    fun automaticCatalogUsesCurrentSessionOnlyAtConfiguredHomeOrigin() {
+        val token = "synthetic-session-only"
+        val api = MediariumApi.fromHomeMediaSession("http://10.4.222.127:8096", token)!!
+        val req = api.request("auth", "me")
+        assertEquals("10.4.222.127", req.url.host)
+        assertEquals(8266, req.url.port)
+        assertEquals("Bearer $token", req.header("Authorization"))
+        assertNull(req.header("X-Api-Key"))
+        assertFalse(req.url.toString().contains(token))
+        assertEquals("Bearer $token", api.request("version", authenticated = false).header("Authorization"))
+        val poster = api.posterRequest("https://image.tmdb.org/t/p/w500/example.jpg")!!
+        assertEquals("10.4.222.127", poster.url.host)
+        assertEquals("Bearer $token", poster.header("Authorization"))
+        for (invalid in listOf(
+            "https://10.4.222.127:8096",
+            "http://10.4.222.127:8097",
+            "http://10.4.222.127:8096/other",
+            "http://10.4.222.127:8096/?x=1",
+            "http://example.invalid:8096",
+            "http://10.4.222.127:8096@example.invalid/",
+        )) assertNull(MediariumApi.fromHomeMediaSession(invalid, token))
+        assertNull(MediariumApi.fromHomeMediaSession("http://10.4.222.127:8096", ""))
+        try {
+            MediariumApi("http://example.invalid", token, useJellyfinSession = true)
+            fail("Unexpected session destination accepted")
+        } catch (_: IllegalArgumentException) {
+            // rejected before network access
+        }
+    }
+
+    @Test
+    fun switchingProfilesDoesNotReusePreviousSession() {
+        val one = MediariumApi.fromHomeMediaSession("http://10.4.222.127:8096", "synthetic-session-one")!!
+        val two = MediariumApi.fromHomeMediaSession("http://10.4.222.127:8096", "synthetic-session-two")!!
+        assertEquals("Bearer synthetic-session-one", one.request("queue").header("Authorization"))
+        assertEquals("Bearer synthetic-session-two", two.request("queue").header("Authorization"))
+    }
+
+    @Test
     fun parsesNativeReadEndpoints() = runTest {
         val transport = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
