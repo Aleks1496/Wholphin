@@ -27,6 +27,7 @@ internal class HomeMediaUpdater(
     companion object {
         const val BASE = "https://github.com/Aleks1496/Wholphin/releases/download/"
         const val PACKAGE = "com.github.damontecres.wholphin.homemedia.debug"
+        const val LATEST_RELEASE_INFO_URL = "https://github.com/Aleks1496/Wholphin/releases/latest/download/update-info.json"
         const val LATEST_MANIFEST_URL = "https://github.com/Aleks1496/Wholphin/releases/latest/download/update-manifest.json"
         const val LEGACY_API_UPDATE_URL = "https://api.github.com/repos/Aleks1496/Wholphin/releases/latest"
         private val hashPattern = Regex("[0-9a-f]{64}")
