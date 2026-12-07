@@ -116,7 +116,7 @@ fun MediariumDialog(serverId: UUID, userId: UUID, onDismissRequest: () -> Unit) 
                 .verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Mediarium — тестовый режим", style = MaterialTheme.typography.titleLarge)
+            Text("Mediarium — подключение", style = MaterialTheme.typography.titleLarge)
             if (!loaded) {
                 Text("Проверка сохранённого подключения…")
             } else if (api == null) {
