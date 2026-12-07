@@ -160,6 +160,18 @@ class AppUpgradeHandler
             current: Version,
             appPreferences: DataStore<AppPreferences>,
         ) {
+            // Move the stock updater away from the unauthenticated GitHub REST API,
+            // whose shared public-IP quota can be exhausted by other devices.
+            if (previous.isEqualOrBefore(Version.fromString("0.1.42"))) {
+                appPreferences.updateData {
+                    if (it.updateUrl == "https://api.github.com/repos/Aleks1496/Wholphin/releases/latest") {
+                        it.update { updateUrl = AppPreference.UpdateUrl.defaultValue }
+                    } else {
+                        it
+                    }
+                }
+            }
+
             if (previous.isEqualOrBefore(Version.fromString("0.1.0-2-g0"))) {
                 appPreferences.updateData {
                     it.updatePlaybackOverrides {
