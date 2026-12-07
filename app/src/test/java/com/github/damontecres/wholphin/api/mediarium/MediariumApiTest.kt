@@ -111,32 +111,14 @@ class MediariumApiTest {
     }
 
     @Test
-    fun onlyConfiguredHomeServerUsesJellyfinSession() {
-        val api = MediariumApi.fromJellyfinSession("http://10.4.222.127:8096", "example-session")!!
-        val request = api.request("auth", "me")
-        assertEquals("10.4.222.127", request.url.host)
-        assertEquals(8266, request.url.port)
-        assertEquals("example-session", request.header("X-Emby-Token"))
-        assertNull(request.header("X-Api-Key"))
-        assertFalse(request.url.toString().contains("example-session"))
-        for (url in listOf(
-            "http://example.org:8096",
-            "http://10.4.222.127.example.org:8096",
-            "https://10.4.222.127:8096",
-            "http://10.4.222.127:8097",
-            "http://10.4.222.127:8096/other",
-        )) assertNull(MediariumApi.fromJellyfinSession(url, "example-session"))
-        assertNull(MediariumApi.fromJellyfinSession("http://10.4.222.127:8096", ""))
-    }
-
-    @Test
-    fun artworkNeverSendsSessionToExternalHost() {
-        val api = MediariumApi.fromJellyfinSession("http://10.4.222.127:8096", "example-session")!!
+    fun artworkNeverSendsKeyToExternalHost() {
+        val api = MediariumApi("http://localhost:18265", "member-key")
         val req = api.posterRequest("https://image.tmdb.org/t/p/w500/gf6DpDaOB8B84wYNIFlwCVALhKx.jpg")!!
-        assertEquals("10.4.222.127", req.url.host)
-        assertEquals(8266, req.url.port)
+        assertEquals("localhost", req.url.host)
+        assertEquals(18265, req.url.port)
         assertEquals("/api/img/tmdb/w342/gf6DpDaOB8B84wYNIFlwCVALhKx.jpg", req.url.encodedPath)
-        assertEquals("example-session", req.header("X-Emby-Token"))
+        assertEquals("member-key", req.header("X-Api-Key"))
+        assertNull(req.header("X-Emby-Token"))
         for (invalid in listOf(
             "https://example.org/t/p/w500/test.jpg",
             "http://image.tmdb.org/t/p/w500/test.jpg",
@@ -147,21 +129,35 @@ class MediariumApiTest {
     }
 
     @Test
-    fun retriesReadTransportFailureAndParsesTrackedLibrary() = runTest {
-        var calls = 0
+    fun retriesReadAndCombinesNativeLibraryAndQueueByTypedLibraryId() = runTest {
+        var moviesCalls = 0
         val transport = OkHttpClient.Builder().addInterceptor { chain ->
-            calls++
-            assertEquals("GET", chain.request().method)
-            assertEquals("/api/home/library", chain.request().url.encodedPath)
-            assertEquals("close", chain.request().header("Connection"))
-            if (calls == 1) throw java.io.IOException("unexpected end of stream")
-            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
-                .code(200).message("OK")
-                .body("""[{"id":7,"kind":"movie","tmdbId":42,"title":"Test","status":"missing"}]""".toResponseBody()).build()
+            val request = chain.request()
+            assertEquals("GET", request.method)
+            assertEquals("close", request.header("Connection"))
+            assertNull(request.header("X-Emby-Token"))
+            val body = when (request.url.encodedPath) {
+                "/api/movies" -> {
+                    moviesCalls++
+                    if (moviesCalls == 1) throw java.io.IOException("unexpected end of stream")
+                    """[{"id":7,"tmdbId":42,"title":"Test","status":"missing","posterUrl":"https://image.tmdb.org/t/p/w500/test.jpg"}]"""
+                }
+                "/api/series" -> """[{"id":7,"tmdbId":43,"title":"Show","episodeCount":10,"downloadedCount":3}]"""
+                "/api/queue" -> """[{"id":1,"movieId":7,"title":"Test","status":"downloading","progressPct":42.5}]"""
+                else -> error("Unexpected native path")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(body.toResponseBody()).build()
         }.build()
-        val api = MediariumApi("http://localhost:8264", "test", transport)
-        assertEquals("missing", api.library().single().status)
-        assertEquals(2, calls)
+        val rows = MediariumApi("http://localhost:18265", "test", transport).library()
+        val movie = rows.single { it.kind == "movie" }
+        val show = rows.single { it.kind == "tv" }
+        assertEquals("downloading", movie.status)
+        assertEquals(42, movie.asTitle().displayPercent)
+        assertNotNull(movie.posterUrl)
+        assertEquals("partial", show.status)
+        assertNull(show.progressPct)
+        assertEquals(2, moviesCalls)
     }
 
     @Test
