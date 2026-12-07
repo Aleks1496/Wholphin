@@ -85,6 +85,24 @@ internal fun MediariumReleasePicker(
                     val result = api.releases(title.kind, id)
                     searchInfo = result
                     rows = result.results
+
+                    // Some trackers return the correct film under a different release year
+                    // (for example, international vs. local release year). If strict
+                    // matching rejects every candidate, retry by the exact displayed title.
+                    // This is still read-only: the user must explicitly choose a release.
+                    if (result.results.isEmpty() && result.ignored > 0) {
+                        try {
+                            val fallback = api.releases("movie", id, query = title.title)
+                            if (fallback.results.isNotEmpty()) {
+                                rows = fallback.results
+                                manualSearch = true
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            // Keep the strict-search diagnostics and the manual-search button.
+                        }
+                    }
                 } else episodes = api.seasons(id)
             }
         } catch (e: CancellationException) { throw e }
