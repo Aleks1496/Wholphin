@@ -638,7 +638,7 @@ sealed interface AppPreference<Pref, T> {
         val UpdateUrl =
             AppStringPreference<AppPreferences>(
                 title = R.string.update_url,
-                defaultValue = "https://github.com/Aleks1496/Wholphin/releases/latest/download/update-manifest.json",
+                defaultValue = "https://github.com/Aleks1496/Wholphin/releases/latest/download/update-info.json",
                 getter = { it.updateUrl },
                 setter = { prefs, value ->
                     prefs.update { updateUrl = value }
