@@ -142,9 +142,11 @@ class MediariumApiTest {
             val response = when (req.url.encodedPath) {
                 "/api/series/7/search" -> {
                     assertEquals("GET", req.method)
+                    assertEquals("1", req.url.queryParameter("detail"))
+                    assertEquals("Different title", req.url.queryParameter("q"))
                     assertEquals("2", req.url.queryParameter("season"))
                     assertEquals("3", req.url.queryParameter("episode"))
-                    """[{"title":"Test A","protocol":"torrent","downloadUrl":"$refA","seeders":30,"sizeBytes":1000},{"title":"Test B","protocol":"torrent","downloadUrl":"$refB","seeders":2,"sizeBytes":2000,"best":true},{"title":"Unknown","protocol":"torrent","downloadUrl":"https://example.invalid/file"}]"""
+                    """{"results":[{"title":"Test A","protocol":"torrent","downloadUrl":"$refA","seeders":30,"sizeBytes":1000},{"title":"Test B","protocol":"torrent","downloadUrl":"$refB","seeders":2,"sizeBytes":2000,"best":true},{"title":"Unknown","protocol":"torrent","downloadUrl":"https://example.invalid/file"}],"sources":1,"ignored":2,"ignoredSamples":["Other title"],"searched":[{"name":"Test tracker","status":"empty","count":0,"queries":[{"query":"Different title","count":2}]}]}"""
                 }
                 "/api/series/7/grab" -> {
                     assertEquals("POST", req.method)
@@ -165,7 +167,12 @@ class MediariumApiTest {
                 .body(response.toResponseBody()).build()
         }.build()
         val api = MediariumApi("http://localhost:18265", "member-key", transport)
-        val releases = api.releases("tv", 7, 2, 3)
+        val search = api.releases("tv", 7, 2, 3, query = "Different title")
+        val releases = search.results
+        assertEquals(1, search.sources)
+        assertEquals(2, search.ignored)
+        assertEquals("Other title", search.ignoredSamples.single())
+        assertEquals(2, search.searched.single().queries.single().count)
         assertEquals(listOf("Test B", "Test A"), releases.map { it.title })
         assertEquals(listOf("GET /api/series/7/search"), seen)
         assertEquals(9L, api.grab("tv", 7, releases.last(), 2, 3).queueId)
