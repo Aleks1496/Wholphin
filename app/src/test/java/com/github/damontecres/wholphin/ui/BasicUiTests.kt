@@ -47,6 +47,7 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -274,6 +275,7 @@ class BasicUiTests {
 
         composeTestRule.onNodeWithText("Server returned invalid response").assertIsDisplayed()
     }
+    @OptIn(ExperimentalTestApi::class)
     @Test
     @Config(qualifiers = "w960dp-h540dp-land")
     fun releasePickerRespectsDrawerInsetAndMeasuresLongRows() {
@@ -316,7 +318,11 @@ class BasicUiTests {
         val headerAction = composeTestRule.onNodeWithTag("release_picker_back_or_cancel")
         headerAction.assertIsDisplayed().assertTextContains("Назад")
         val originalActionBounds = headerAction.fetchSemanticsNode().boundsInRoot
-        composeTestRule.onNodeWithText(longTitle).performClick()
+        val row = composeTestRule.onNodeWithTag("release_picker_row_0")
+        row.assertIsDisplayed().assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Отмена").fetchSemanticsNodes().isNotEmpty()
+        }
         composeTestRule.waitForIdle()
         println("Confirmation semantics:\n" + composeTestRule.onRoot(useUnmergedTree = true).printToString())
         headerAction.assertTextContains("Отмена").assertIsDisplayed().assertIsFocused()
@@ -324,8 +330,9 @@ class BasicUiTests {
         Assert.assertEquals(originalActionBounds.top, cancelBounds.top, 2f)
         Assert.assertEquals(originalActionBounds.left, cancelBounds.left, 2f)
         composeTestRule.onNodeWithText("Скачать").assertIsDisplayed()
-        headerAction.performClick()
+        headerAction.performClickEnter()
         composeTestRule.onNodeWithText("Найдено: 2").assertIsDisplayed()
+        coVerify(exactly = 0) { catalog.grab(any(), any(), any(), any(), any()) }
     }
 
 }
