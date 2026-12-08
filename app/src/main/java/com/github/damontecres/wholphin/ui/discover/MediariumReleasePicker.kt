@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +29,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
 import com.github.damontecres.wholphin.ui.tryRequestFocus
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
@@ -292,18 +294,19 @@ internal fun MediariumReleasePicker(
 
 @Composable
 internal fun ReleasePickerRow(release: MediariumRelease, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    // The shared Button defaults to a single-line content height. Reserve room
-    // for the title and metadata, and disable focus scaling to prevent overlap.
-    Button(
+    // A clickable surface measures its actual content instead of the shared
+    // Button's single-line height. Disable scaling to avoid overlapping rows.
+    Surface(
         modifier = modifier.fillMaxWidth(),
         enabled = enabled,
         onClick = onClick,
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-        contentHeight = 76.dp,
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
                 release.title,
                 style = MaterialTheme.typography.bodyLarge,
@@ -311,9 +314,9 @@ internal fun ReleasePickerRow(release: MediariumRelease, enabled: Boolean, onCli
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                releaseDescription(release),
+                releaseSummary(release),
                 style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             val note = when {
@@ -321,7 +324,6 @@ internal fun ReleasePickerRow(release: MediariumRelease, enabled: Boolean, onCli
                 release.best -> "Рекомендуется сервером"
                 else -> null
             }
-            // Keep the third line within the reserved content height.
             if (note != null) Text(note, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -338,7 +340,7 @@ private fun sourceResultText(source: MediariumSearchedIndexer): String {
     }
 }
 
-private fun releaseDescription(release: MediariumRelease): String {
+internal fun releaseSummary(release: MediariumRelease): String {
     val bytes = release.sizeBytes
     val size = when {
         bytes == null || bytes <= 0 -> "Размер неизвестен"
@@ -346,6 +348,10 @@ private fun releaseDescription(release: MediariumRelease): String {
         else -> String.format(Locale.getDefault(), "%.0f МиБ", bytes / 1048576.0)
     }
     return listOfNotNull(size, "Сиды: ${release.seeders?.takeIf { it >= 0 } ?: "—"}",
-        release.resolution, release.indexerName.takeIf { it.isNotBlank() }, release.source, release.codec, release.language)
+        release.resolution, release.indexerName.takeIf { it.isNotBlank() })
         .filter { it.isNotBlank() }.joinToString(" · ")
 }
+
+private fun releaseDescription(release: MediariumRelease): String =
+    listOfNotNull(releaseSummary(release), release.source, release.codec, release.language)
+        .filter { it.isNotBlank() }.joinToString(" · ")
