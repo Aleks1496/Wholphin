@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -267,8 +268,13 @@ internal fun MediariumReleasePicker(
                         }
                     }
                 }
-                items(found, key = { it.downloadUrl }) { release ->
-                    ReleasePickerRow(release, enabled = !busy, onClick = { selected = release })
+                itemsIndexed(found, key = { _, release -> release.downloadUrl }) { index, release ->
+                    ReleasePickerRow(
+                        release,
+                        enabled = !busy,
+                        onClick = { selected = release },
+                        modifier = Modifier.testTag("release_picker_row_$index"),
+                    )
                 }
             }
         } else if (title.kind == "tv" && libraryId != null) {
