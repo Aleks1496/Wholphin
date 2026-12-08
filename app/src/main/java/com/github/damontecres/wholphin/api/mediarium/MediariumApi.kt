@@ -431,7 +431,7 @@ private data class NativePosterMetadata(
     fun poster() = firstValidTmdbPoster(posterUrl, posterPath, rawPosterPath)
 }
 
-private val TMDB_POSTER_FILE = Regex("[A-Za-z0-9_-]{4,64}\\\\.(jpg|jpeg|png|webp)")
+private val TMDB_POSTER_FILE = Regex("[A-Za-z0-9_-]{4,64}[.](jpg|jpeg|png|webp)")
 
 internal fun tmdbPosterFilename(value: String?): String? {
     val raw = value?.trim() ?: return null
