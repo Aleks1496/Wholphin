@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
@@ -141,6 +142,8 @@ internal fun MediariumReleasePicker(
     // Keep the drawer's measured insets; this is a destination, not a full-screen overlay.
     LaunchedEffect(busy, selected, uncertain) {
         if (!busy) {
+            // Let the new branch finish layout before requesting its focus.
+            withFrameNanos { }
             if (selected != null && !uncertain) cancelFocus.tryRequestFocus()
             else backFocus.tryRequestFocus()
         }
@@ -177,17 +180,11 @@ internal fun MediariumReleasePicker(
             Button(enabled = !busy, onClick = onQueued) { Text("Открыть загрузки") }
         } else if (selected != null) {
             val release = requireNotNull(selected)
-            Column(
-                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(release.title, style = MaterialTheme.typography.titleMedium)
-                Text(releaseDescription(release))
-                if (release.blocklisted || release.belowMinSeeders || !release.rejections.isNullOrEmpty())
-                    Text("Сервер отметил ограничения: " + release.rejections.orEmpty().joinToString("; "), color = MaterialTheme.colorScheme.error)
-                Text("Скачать именно эту раздачу? Существующие файлы не заменяются.")
-            }
+            // Keep the actions outside the scrolling content and above it:
+            // even a small TV viewport must always expose the safe cancel action.
+            Text("Скачать выбранную раздачу? Файлы не заменяются.", style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(modifier = Modifier.focusRequester(cancelFocus), enabled = !busy, onClick = { selected = null }) { Text("Отмена") }
                 Button(enabled = !busy, onClick = {
                     run {
                         try {
@@ -200,7 +197,15 @@ internal fun MediariumReleasePicker(
                         } catch (e: Exception) { uncertain = true; throw e }
                     }
                 }) { Text("Скачать") }
-                Button(modifier = Modifier.focusRequester(cancelFocus), enabled = !busy, onClick = { selected = null }) { Text("Отмена") }
+            }
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(release.title, style = MaterialTheme.typography.titleMedium)
+                Text(releaseDescription(release))
+                if (release.blocklisted || release.belowMinSeeders || !release.rejections.isNullOrEmpty())
+                    Text("Сервер отметил ограничения: " + release.rejections.orEmpty().joinToString("; "), color = MaterialTheme.colorScheme.error)
             }
         } else if (rows != null) {
             val found = rows.orEmpty()
