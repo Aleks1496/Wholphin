@@ -135,10 +135,12 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
 
     BackHandler(enabled = selected != null && picking == null) { selected = null }
     LaunchedEffect(Unit) { focus.tryRequestFocus() }
-    LaunchedEffect(selected?.kind, selected?.tmdbId) { if (selected != null) confirmFocus.tryRequestFocus() }
+    LaunchedEffect(selected?.kind, selected?.tmdbId, picking) {
+        if (selected != null && picking == null) confirmFocus.tryRequestFocus()
+    }
 
     picking?.let { title ->
-        MediariumReleasePicker(api, title, onClose = { picking = null }, onQueued = {
+        MediariumReleasePicker(api, title, modifier = modifier, onClose = { picking = null }, onQueued = {
             picking = null
             selected = null
             showActivity = true
