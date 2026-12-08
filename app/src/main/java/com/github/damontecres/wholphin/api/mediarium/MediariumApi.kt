@@ -100,17 +100,12 @@ class MediariumApi(
             throw last ?: IOException("Catalog transport failed")
         }
 
+    // Accept only a TMDB image filename or a canonical TMDB image URL.
+    // Always reconstruct the authenticated request on the configured local adapter.
     internal fun posterRequest(posterUrl: String?): Request? {
-        val url = posterUrl?.toHttpUrlOrNull() ?: return null
-        if (url.scheme != "https" || url.host != "image.tmdb.org" || url.port != 443 ||
-            url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null
-        ) return null
-        val parts = url.pathSegments
-        if (parts.size != 4 || parts[0] != "t" || parts[1] != "p" ||
-            !Regex("[A-Za-z0-9_-]{4,64}\\.(jpg|jpeg|png)").matches(parts[3])
-        ) return null
-        return request("img", "tmdb", "w342", parts[3]).newBuilder()
-            .header("Accept", "image/jpeg,image/png").build()
+        val filename = tmdbPosterFilename(posterUrl) ?: return null
+        return request("img", "tmdb", "w342", filename).newBuilder()
+            .header("Accept", "image/jpeg,image/png,image/webp").build()
     }
 
     suspend fun poster(posterUrl: String?): ByteArray? = withContext(Dispatchers.IO) {
@@ -120,7 +115,7 @@ class MediariumApi(
             val body = response.body ?: return@use null
             if (body.contentLength() > 2 * 1024 * 1024) return@use null
             val type = body.contentType()?.toString()?.substringBefore(';')
-            if (type !in setOf("image/jpeg", "image/png")) return@use null
+            if (type !in setOf("image/jpeg", "image/png", "image/webp")) return@use null
             val source = body.source()
             val buffer = okio.Buffer()
             while (true) {
@@ -130,6 +125,24 @@ class MediariumApi(
             }
             buffer.readByteArray()
         }
+    }
+
+    /** Fallback for tracked titles whose library row omits artwork.
+     * Resolve by typed TMDB ID, not by an ambiguous title or external URL.
+     * The caller runs this only when the poster card is composed, not on every queue poll.
+     */
+    suspend fun posterForTitle(title: MediariumTitle): ByteArray? {
+        val original = tmdbPosterFilename(title.posterUrl)
+        if (original != null) {
+            poster(title.posterUrl)?.let { return it }
+        }
+        if (title.tmdbId <= 0 || title.kind !in setOf("movie", "tv")) return null
+        val metadata = execute<NativePosterMetadata>(
+            request("tmdb", if (title.kind == "movie") "movies" else "tv", title.tmdbId.toString()),
+        )
+        val fallback = metadata.poster()
+        if (fallback == null || tmdbPosterFilename(fallback) == original) return null
+        return poster(fallback)
     }
 
     suspend fun version(): MediariumVersion = execute(request("version", authenticated = false))
@@ -236,7 +249,7 @@ class MediariumApi(
                     else -> row.status ?: "missing"
                 }
                 MediariumLibraryItem(row.id, kind, row.tmdbId, row.title, status,
-                    row.year, row.posterUrl, row.overview, job?.progressPct, row.episodeCount, row.downloadedCount)
+                    row.year, row.poster(), row.overview, job?.progressPct, row.episodeCount, row.downloadedCount)
             }
         }
     }
@@ -403,7 +416,48 @@ private data class NativeLibraryRow(
     val episodeCount: Int? = null,
     val downloadedCount: Int? = null,
     val copyOf: Long? = null,
-)
+    val posterPath: String? = null,
+    @kotlinx.serialization.SerialName("poster_path") val rawPosterPath: String? = null,
+) {
+    fun poster() = firstValidTmdbPoster(posterUrl, posterPath, rawPosterPath)
+}
+
+@Serializable
+private data class NativePosterMetadata(
+    val posterUrl: String? = null,
+    val posterPath: String? = null,
+    @kotlinx.serialization.SerialName("poster_path") val rawPosterPath: String? = null,
+) {
+    fun poster() = firstValidTmdbPoster(posterUrl, posterPath, rawPosterPath)
+}
+
+private val TMDB_POSTER_FILE = Regex("[A-Za-z0-9_-]{4,64}\\\\.(jpg|jpeg|png|webp)")
+
+internal fun tmdbPosterFilename(value: String?): String? {
+    val raw = value?.trim() ?: return null
+    if (raw.startsWith("/") && TMDB_POSTER_FILE.matches(raw.substring(1))) return raw.substring(1)
+    val url = raw.toHttpUrlOrNull() ?: return null
+    if (url.scheme != "https" || url.host != "image.tmdb.org" || url.port != 443 ||
+        url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null
+    ) return null
+    val parts = url.pathSegments
+    return parts.getOrNull(3)?.takeIf {
+        parts.size == 4 && parts[0] == "t" && parts[1] == "p" && TMDB_POSTER_FILE.matches(it)
+    }
+}
+
+private fun firstValidTmdbPoster(vararg candidates: String?): String? =
+    candidates.firstNotNullOfOrNull { tmdbPosterFilename(it)?.let { name -> "https://image.tmdb.org/t/p/w342/$name" } }
+
+internal fun MediariumTitle.withPreviousArtwork(previous: MediariumTitle?): MediariumTitle {
+    if (previous == null || kind != previous.kind || tmdbId != previous.tmdbId) return this
+    return copy(
+        posterUrl = firstValidTmdbPoster(posterUrl, previous.posterUrl),
+        overview = overview?.takeIf { it.isNotBlank() } ?: previous.overview,
+        year = year.takeIf { it > 0 } ?: previous.year,
+        releaseDate = releaseDate?.takeIf { it.isNotBlank() } ?: previous.releaseDate,
+    )
+}
 
 @Serializable
 data class MediariumLibraryItem(
