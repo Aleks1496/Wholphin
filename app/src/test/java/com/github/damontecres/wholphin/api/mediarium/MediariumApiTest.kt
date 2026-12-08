@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.api.mediarium
 
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okio.Buffer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -367,4 +368,44 @@ class MediariumApiTest {
         }
         assertEquals(99, MediariumQueueItem(1, "Test", "downloading", progressPct = 99.9).displayPercent)
     }
+    @Test
+    fun sparseActivityRefreshKeepsMatchingPosterWithoutChangingProgress() {
+        val known = MediariumTitle("movie", 42, "Test", year = 2020, posterUrl = "https://image.tmdb.org/t/p/w500/example.jpg")
+        val fresh = MediariumTitle("movie", 42, "Test", inLibrary = true, status = "downloading", progressPct = 33.0)
+        val merged = fresh.withPreviousArtwork(known)
+        assertEquals("https://image.tmdb.org/t/p/w342/example.jpg", merged.posterUrl)
+        assertEquals(33, merged.displayPercent)
+        assertEquals("downloading", merged.status)
+        assertNull(fresh.withPreviousArtwork(known.copy(kind = "tv")).posterUrl)
+        assertNull(fresh.withPreviousArtwork(known.copy(tmdbId = 43)).posterUrl)
+    }
+
+    @Test
+    fun posterFallbackUsesTypedLocalMetadataAndImageEndpoints() = runTest {
+        val calls = mutableListOf<String>()
+        val transport = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            assertEquals("10.4.222.127", req.url.host)
+            assertEquals("Bearer synthetic-session", req.header("Authorization"))
+            assertEquals("GET", req.method)
+            calls.add(req.url.encodedPath)
+            val image = req.url.encodedPath.startsWith("/api/img/")
+            val body = when (req.url.encodedPath) {
+                "/api/tmdb/movies/42" -> """{"poster_path":"/example.jpg"}"""
+                "/api/img/tmdb/w342/example.jpg" -> "synthetic image"
+                else -> error("Unexpected native path")
+            }
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody((if (image) "image/jpeg" else "application/json").toMediaType())).build()
+        }.build()
+        val api = MediariumApi("http://10.4.222.127:8266/", "synthetic-session", transport, useJellyfinSession = true)
+        assertNotNull(api.posterForTitle(MediariumTitle("movie", 42, "Test")))
+        assertEquals(listOf("/api/tmdb/movies/42", "/api/img/tmdb/w342/example.jpg"), calls)
+        calls.clear()
+        assertNotNull(api.posterForTitle(MediariumTitle("movie", 42, "Test", posterUrl = "/example.jpg")))
+        assertEquals(listOf("/api/img/tmdb/w342/example.jpg"), calls)
+        for (invalid in listOf("//example.com/example.jpg", "/../example.jpg", "https://example.com/example.jpg", "https://image.tmdb.org/t/p/w500/example.jpg?x=1"))
+            assertNull(api.posterRequest(invalid))
+    }
+
 }
