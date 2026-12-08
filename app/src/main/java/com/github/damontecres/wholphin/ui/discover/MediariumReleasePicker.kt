@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
@@ -68,7 +69,6 @@ internal fun MediariumReleasePicker(
     var uncertain by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     val backFocus = remember { FocusRequester() }
-    val cancelFocus = remember { FocusRequester() }
 
     fun errorText(e: Exception): String = when {
         e is MediariumHttpException && e.status in setOf(401, 403) ->
@@ -144,8 +144,7 @@ internal fun MediariumReleasePicker(
         if (!busy) {
             // Let the new branch finish layout before requesting its focus.
             withFrameNanos { }
-            if (selected != null && !uncertain) cancelFocus.tryRequestFocus()
-            else backFocus.tryRequestFocus()
+            backFocus.tryRequestFocus()
         }
     }
 
@@ -156,9 +155,36 @@ internal fun MediariumReleasePicker(
     ) {
         Text(title.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(modifier = Modifier.focusRequester(backFocus), enabled = !busy, onClick = onClose) { Text("Назад") }
-            Text("Выбор раздачи", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (title.kind == "tv" && season != null && !uncertain) {
+            val confirming = selected != null && !uncertain
+            // Reuse the already visible, focused back action when confirming.
+            // It is never displaced by the long release details.
+            Button(
+                modifier = Modifier.focusRequester(backFocus).testTag("release_picker_back_or_cancel"),
+                enabled = !busy,
+                onClick = { if (confirming) selected = null else onClose() },
+            ) { Text(if (confirming) "Отмена" else "Назад") }
+            Text(
+                if (confirming) "Подтверждение" else "Выбор раздачи",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (confirming) {
+                val release = requireNotNull(selected)
+                Button(enabled = !busy, onClick = {
+                    run {
+                        try {
+                            api.grab(title.kind, requireNotNull(libraryId), release, season, episode)
+                            onQueued()
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: MediariumHttpException) {
+                            if (e.status == 409 || e.status >= 500) uncertain = true
+                            throw e
+                        } catch (e: Exception) { uncertain = true; throw e }
+                    }
+                }) { Text("Скачать") }
+            } else if (title.kind == "tv" && season != null && !uncertain) {
                 Button(enabled = !busy, onClick = {
                     season = null; episode = null; rows = null; searchInfo = null; selected = null
                 }) { Text("Сезоны") }
@@ -180,24 +206,7 @@ internal fun MediariumReleasePicker(
             Button(enabled = !busy, onClick = onQueued) { Text("Открыть загрузки") }
         } else if (selected != null) {
             val release = requireNotNull(selected)
-            // Keep the actions outside the scrolling content and above it:
-            // even a small TV viewport must always expose the safe cancel action.
             Text("Скачать выбранную раздачу? Файлы не заменяются.", style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(modifier = Modifier.focusRequester(cancelFocus), enabled = !busy, onClick = { selected = null }) { Text("Отмена") }
-                Button(enabled = !busy, onClick = {
-                    run {
-                        try {
-                            api.grab(title.kind, requireNotNull(libraryId), release, season, episode)
-                            onQueued()
-                        } catch (e: CancellationException) { throw e }
-                        catch (e: MediariumHttpException) {
-                            if (e.status == 409 || e.status >= 500) uncertain = true
-                            throw e
-                        } catch (e: Exception) { uncertain = true; throw e }
-                    }
-                }) { Text("Скачать") }
-            }
             Column(
                 Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
