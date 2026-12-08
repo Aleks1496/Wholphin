@@ -1,7 +1,12 @@
 package com.github.damontecres.wholphin.ui.discover
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +22,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.tv.material3.ClickableSurfaceDefaults
+import com.github.damontecres.wholphin.ui.tryRequestFocus
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -38,6 +50,7 @@ internal fun MediariumReleasePicker(
     title: MediariumTitle,
     onClose: () -> Unit,
     onQueued: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     var libraryId by remember { mutableStateOf<Long?>(null) }
@@ -51,6 +64,8 @@ internal fun MediariumReleasePicker(
     var busy by remember { mutableStateOf(true) }
     var uncertain by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    val backFocus = remember { FocusRequester() }
+    val cancelFocus = remember { FocusRequester() }
 
     fun errorText(e: Exception): String = when {
         e is MediariumHttpException && e.status in setOf(401, 403) ->
@@ -121,11 +136,23 @@ internal fun MediariumReleasePicker(
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title.title, style = MaterialTheme.typography.headlineSmall)
-        Text("Выбор раздачи", style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !busy, onClick = onClose) { Text("Назад") }
+    // Keep the drawer's measured insets; this is a destination, not a full-screen overlay.
+    LaunchedEffect(busy, selected, uncertain) {
+        if (!busy) {
+            if (selected != null && !uncertain) cancelFocus.tryRequestFocus()
+            else backFocus.tryRequestFocus()
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxSize().clipToBounds()
+            .background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Button(modifier = Modifier.focusRequester(backFocus), enabled = !busy, onClick = onClose) { Text("Назад") }
+            Text("Выбор раздачи", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (title.kind == "tv" && season != null && !uncertain) {
                 Button(enabled = !busy, onClick = {
                     season = null; episode = null; rows = null; searchInfo = null; selected = null
@@ -133,11 +160,14 @@ internal fun MediariumReleasePicker(
             }
         }
         if (busy) Text("Загрузка данных…")
-        if (message.isNotBlank()) Text(message)
+        if (message.isNotBlank()) Text(message, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (manualSearch) {
             Text(
-                "Показаны все результаты по запросу без строгой проверки названия и года. Перед скачиванием проверьте релиз.",
+                "Поиск по названию без строгой проверки года. Проверьте релиз.",
                 color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         if (uncertain) {
@@ -145,11 +175,16 @@ internal fun MediariumReleasePicker(
             Button(enabled = !busy, onClick = onQueued) { Text("Открыть загрузки") }
         } else if (selected != null) {
             val release = requireNotNull(selected)
-            Text(release.title, style = MaterialTheme.typography.titleMedium)
-            Text(releaseDescription(release))
-            if (release.blocklisted || release.belowMinSeeders || !release.rejections.isNullOrEmpty())
-                Text("Сервер отметил ограничения: " + release.rejections.orEmpty().joinToString("; "), color = MaterialTheme.colorScheme.error)
-            Text("Скачать именно эту раздачу? Существующие файлы не заменяются.")
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(release.title, style = MaterialTheme.typography.titleMedium)
+                Text(releaseDescription(release))
+                if (release.blocklisted || release.belowMinSeeders || !release.rejections.isNullOrEmpty())
+                    Text("Сервер отметил ограничения: " + release.rejections.orEmpty().joinToString("; "), color = MaterialTheme.colorScheme.error)
+                Text("Скачать именно эту раздачу? Существующие файлы не заменяются.")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(enabled = !busy, onClick = {
                     run {
@@ -163,53 +198,61 @@ internal fun MediariumReleasePicker(
                         } catch (e: Exception) { uncertain = true; throw e }
                     }
                 }) { Text("Скачать") }
-                Button(enabled = !busy, onClick = { selected = null }) { Text("Отмена") }
+                Button(modifier = Modifier.focusRequester(cancelFocus), enabled = !busy, onClick = { selected = null }) { Text("Отмена") }
             }
         } else if (rows != null) {
             val found = rows.orEmpty()
-            Text("Найдено: ${found.size}")
-            if (found.isEmpty() && !busy) {
-                Text(if (manualSearch) "По этому запросу раздач не найдено." else "Подходящих раздач не найдено.")
-                val diagnostics = searchInfo
-                if (!manualSearch && title.kind == "movie" && diagnostics != null && (diagnostics.ignored ?: 0) > 0) {
-                    Text("Источники вернули ${diagnostics.ignored ?: 0} кандидатов, но сервер отклонил их при строгом сопоставлении названия и года.")
-                    diagnostics.searched.forEach { source ->
-                        Text("${source.name}: ${sourceResultText(source)}", style = MaterialTheme.typography.bodySmall)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Найдено: ${found.size}", style = MaterialTheme.typography.titleMedium)
+                Button(enabled = !busy && libraryId != null, onClick = {
+                    run {
+                        val result = api.releases(
+                            title.kind,
+                            requireNotNull(libraryId),
+                            season,
+                            episode,
+                            query = if (manualSearch) title.title else null,
+                        )
+                        searchInfo = result
+                        rows = result.results
                     }
-                    Button(enabled = !busy && libraryId != null, onClick = {
-                        run {
-                            val result = api.releases("movie", requireNotNull(libraryId), query = title.title)
-                            searchInfo = result
-                            rows = result.results
-                            manualSearch = true
-                        }
-                    }) { Text("Показать результаты по названию (ручной поиск)") }
-                }
+                }) { Text("Обновить список") }
             }
-            Button(enabled = !busy && libraryId != null, onClick = {
-                run {
-                    val result = api.releases(
-                        title.kind,
-                        requireNotNull(libraryId),
-                        season,
-                        episode,
-                        query = if (manualSearch) title.title else null,
-                    )
-                    searchInfo = result
-                    rows = result.results
-                }
-            }) { Text("Обновить список") }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(found, key = { it.downloadUrl }) { release ->
-                    Button(enabled = !busy, onClick = { selected = release }) {
-                        Column(Modifier.fillMaxWidth().padding(5.dp)) {
-                            if (release.best) Text("Рекомендуется сервером")
-                            Text(release.title)
-                            Text(releaseDescription(release), style = MaterialTheme.typography.bodySmall)
-                            if (release.blocklisted || release.belowMinSeeders || !release.rejections.isNullOrEmpty())
-                                Text("Есть ограничения профиля / доступности", style = MaterialTheme.typography.bodySmall)
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (found.isEmpty() && !busy) {
+                    item {
+                        Text(if (manualSearch) "По этому запросу раздач не найдено." else "Подходящих раздач не найдено.")
+                    }
+                    val diagnostics = searchInfo
+                    if (!manualSearch && title.kind == "movie" && diagnostics != null && (diagnostics.ignored ?: 0) > 0) {
+                        item {
+                            Text("Сервер отклонил ${diagnostics.ignored ?: 0} результатов при проверке названия и года.")
+                        }
+                        item {
+                            Button(enabled = !busy && libraryId != null, onClick = {
+                                run {
+                                    val result = api.releases("movie", requireNotNull(libraryId), query = title.title)
+                                    searchInfo = result
+                                    rows = result.results
+                                    manualSearch = true
+                                }
+                            }) { Text("Ручной поиск по названию") }
+                        }
+                        items(diagnostics.searched) { source ->
+                            Text("${source.name}: ${sourceResultText(source)}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
+                }
+                items(found, key = { it.downloadUrl }) { release ->
+                    ReleasePickerRow(release, enabled = !busy, onClick = { selected = release })
                 }
             }
         } else if (title.kind == "tv" && libraryId != null) {
@@ -239,7 +282,7 @@ internal fun MediariumReleasePicker(
                                 searchInfo = result
                                 rows = result.results
                             }
-                        }) { Text("Серия ${ep.episode} · ${ep.title}") }
+                        }) { Text("Серия ${ep.episode} · ${ep.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
             }
@@ -247,8 +290,45 @@ internal fun MediariumReleasePicker(
     }
 }
 
+@Composable
+internal fun ReleasePickerRow(release: MediariumRelease, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    // The shared Button defaults to a single-line content height. Reserve room
+    // for the title and metadata, and disable focus scaling to prevent overlap.
+    Button(
+        modifier = modifier.fillMaxWidth(),
+        enabled = enabled,
+        onClick = onClick,
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(8.dp)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        contentHeight = 76.dp,
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                release.title,
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                releaseDescription(release),
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val note = when {
+                release.blocklisted || release.belowMinSeeders || !release.rejections.isNullOrEmpty() -> "Есть ограничения"
+                release.best -> "Рекомендуется сервером"
+                else -> null
+            }
+            // Keep the third line within the reserved content height.
+            if (note != null) Text(note, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
 private fun sourceResultText(source: MediariumSearchedIndexer): String {
-    val rawCount = source.queries.sumOf { it.count }
+    val rawCount = source.queries.maxOfOrNull { it.count } ?: 0
     return when {
         source.status == "failed" -> source.reason ?: "Источник не ответил"
         source.status == "skipped" -> source.reason ?: "Источник пропущен"
@@ -266,6 +346,6 @@ private fun releaseDescription(release: MediariumRelease): String {
         else -> String.format(Locale.getDefault(), "%.0f МиБ", bytes / 1048576.0)
     }
     return listOfNotNull(size, "Сиды: ${release.seeders?.takeIf { it >= 0 } ?: "—"}",
-        release.resolution, release.source, release.codec, release.language, release.indexerName.takeIf { it.isNotBlank() })
+        release.resolution, release.indexerName.takeIf { it.isNotBlank() }, release.source, release.codec, release.language)
         .filter { it.isNotBlank() }.joinToString(" · ")
 }
