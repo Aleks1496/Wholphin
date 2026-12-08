@@ -3,6 +3,8 @@ package com.github.damontecres.wholphin.ui
 import android.app.Application
 import android.content.pm.ActivityInfo
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -11,6 +13,9 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextInput
@@ -18,6 +23,12 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.test.core.app.ApplicationProvider
+import com.github.damontecres.wholphin.api.mediarium.MediariumAddResult
+import com.github.damontecres.wholphin.api.mediarium.MediariumApi
+import com.github.damontecres.wholphin.api.mediarium.MediariumRelease
+import com.github.damontecres.wholphin.api.mediarium.MediariumReleaseSearch
+import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
+import com.github.damontecres.wholphin.ui.discover.MediariumReleasePicker
 import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.ScreensaverState
 import com.github.damontecres.wholphin.services.SetupDestination
@@ -261,4 +272,48 @@ class BasicUiTests {
 
         composeTestRule.onNodeWithText("Server returned invalid response").assertIsDisplayed()
     }
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land")
+    fun releasePickerRespectsDrawerInsetAndMeasuresLongRows() {
+        val catalog = mockk<MediariumApi>()
+        val movie = MediariumTitle("movie", 42, "Test movie")
+        val longTitle = "Long release title " + "extra metadata and language details ".repeat(12)
+        val first = MediariumRelease(
+            longTitle, "rel_" + "a".repeat(32), "torrent",
+            indexerName = "Test source", sizeBytes = 1073741824L,
+            seeders = 12, resolution = "1080p", best = true,
+        )
+        val second = first.copy(title = "Second release", downloadUrl = "rel_" + "b".repeat(32), seeders = 5, best = false)
+        coEvery { catalog.prepareTitle(movie) } returns MediariumAddResult(id = 7L, status = "missing")
+        coEvery { catalog.releases("movie", 7L, null, null, null) } returns
+            MediariumReleaseSearch(results = listOf(first, second))
+        composeTestRule.setContent {
+            WholphinTheme {
+                MediariumReleasePicker(
+                    api = catalog,
+                    title = movie,
+                    modifier = Modifier.fillMaxSize().padding(start = 80.dp),
+                    onClose = {},
+                    onQueued = { error("Unexpected download") },
+                )
+            }
+        }
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Найдено: 2").fetchSemanticsNodes().isNotEmpty()
+        }
+        val header = composeTestRule.onNodeWithText("Test movie").assertIsDisplayed()
+        val left = composeTestRule.onRoot().fetchSemanticsNode().boundsInRoot.left
+        Assert.assertTrue(header.fetchSemanticsNode().boundsInRoot.left >= left + with(composeTestRule.density) { 80.dp.toPx() })
+        val titleNode = composeTestRule.onNodeWithText(longTitle, useUnmergedTree = true).assertIsDisplayed()
+        val metaNode = composeTestRule.onNodeWithText("Сиды: 12", substring = true, useUnmergedTree = true).assertIsDisplayed()
+        val noteNode = composeTestRule.onNodeWithText("Рекомендуется сервером", useUnmergedTree = true).assertIsDisplayed()
+        val nextNode = composeTestRule.onNodeWithText("Second release", useUnmergedTree = true).assertIsDisplayed()
+        Assert.assertTrue(titleNode.fetchSemanticsNode().boundsInRoot.bottom <= metaNode.fetchSemanticsNode().boundsInRoot.top)
+        Assert.assertTrue(metaNode.fetchSemanticsNode().boundsInRoot.bottom <= noteNode.fetchSemanticsNode().boundsInRoot.top)
+        Assert.assertTrue(noteNode.fetchSemanticsNode().boundsInRoot.bottom < nextNode.fetchSemanticsNode().boundsInRoot.top)
+        composeTestRule.onNodeWithText(longTitle).performClick()
+        composeTestRule.onNodeWithText("Отмена").assertIsDisplayed().assertIsFocused().performClick()
+        composeTestRule.onNodeWithText("Найдено: 2").assertIsDisplayed()
+    }
+
 }
