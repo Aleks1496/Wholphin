@@ -11,6 +11,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -311,8 +313,18 @@ class BasicUiTests {
         Assert.assertTrue(titleNode.fetchSemanticsNode().boundsInRoot.bottom <= metaNode.fetchSemanticsNode().boundsInRoot.top)
         Assert.assertTrue(metaNode.fetchSemanticsNode().boundsInRoot.bottom <= noteNode.fetchSemanticsNode().boundsInRoot.top)
         Assert.assertTrue(noteNode.fetchSemanticsNode().boundsInRoot.bottom < nextNode.fetchSemanticsNode().boundsInRoot.top)
+        val headerAction = composeTestRule.onNodeWithTag("release_picker_back_or_cancel")
+        headerAction.assertIsDisplayed().assertTextContains("Назад")
+        val originalActionBounds = headerAction.fetchSemanticsNode().boundsInRoot
         composeTestRule.onNodeWithText(longTitle).performClick()
-        composeTestRule.onNodeWithText("Отмена").assertIsDisplayed().assertIsFocused().performClick()
+        composeTestRule.waitForIdle()
+        println("Confirmation semantics:\n" + composeTestRule.onRoot(useUnmergedTree = true).printToString())
+        headerAction.assertTextContains("Отмена").assertIsDisplayed().assertIsFocused()
+        val cancelBounds = headerAction.fetchSemanticsNode().boundsInRoot
+        Assert.assertEquals(originalActionBounds.top, cancelBounds.top, 2f)
+        Assert.assertEquals(originalActionBounds.left, cancelBounds.left, 2f)
+        composeTestRule.onNodeWithText("Скачать").assertIsDisplayed()
+        headerAction.performClick()
         composeTestRule.onNodeWithText("Найдено: 2").assertIsDisplayed()
     }
 
