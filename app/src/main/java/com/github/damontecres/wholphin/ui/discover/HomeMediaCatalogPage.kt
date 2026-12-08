@@ -48,6 +48,8 @@ import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
 import com.github.damontecres.wholphin.api.mediarium.MediariumHttpException
 import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
+import com.github.damontecres.wholphin.api.mediarium.withPreviousArtwork
+import com.github.damontecres.wholphin.api.mediarium.tmdbPosterFilename
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.components.EditTextBox
@@ -108,7 +110,14 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
     }
 
     suspend fun refreshActivity() {
-        val tracked = api.library().map { it.asTitle() }
+        // Keep catalogue artwork when the library/queue refresh has sparse metadata.
+        val known = (results + activity + listOfNotNull(selected, picking))
+            .groupBy { it.kind to it.tmdbId }
+            .mapValues { (_, entries) -> entries.reduce { old, newer -> newer.withPreviousArtwork(old) } }
+        val tracked = api.library().map {
+            val current = it.asTitle()
+            current.withPreviousArtwork(known[current.kind to current.tmdbId])
+        }
         activity = tracked.filter { it.status !in setOf("available", "downloaded", "completed") }
         selected?.let { old ->
             tracked.firstOrNull { it.kind == old.kind && it.tmdbId == old.tmdbId }?.let { updated ->
@@ -219,10 +228,10 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
 
 @Composable
 private fun HomeMediaPosterCard(api: MediariumApi, title: MediariumTitle, onClick: () -> Unit) {
-    val image by produceState<ImageBitmap?>(null, api, title.posterUrl) {
+    val image by produceState<ImageBitmap?>(null, api, title.kind, title.tmdbId, tmdbPosterFilename(title.posterUrl)) {
         value = null
         try {
-            val bytes = api.poster(title.posterUrl)
+            val bytes = api.posterForTitle(title)
             value = bytes?.let {
                 withContext(Dispatchers.IO) {
                     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
