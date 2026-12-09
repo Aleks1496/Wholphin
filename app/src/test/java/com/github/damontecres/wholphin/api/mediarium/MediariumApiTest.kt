@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.api.mediarium
 
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
 import okio.Buffer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -271,6 +272,49 @@ class MediariumApiTest {
             "https://image.tmdb.org/t/p/w500/test.jpg?redirect=1",
             "https://image.tmdb.org/t/p/w500/test%2Ffile.jpg",
         )) assertNull(api.posterRequest(invalid))
+    }
+
+    @Test
+    fun acceptsBareTmdbPosterPathButRejectsUntrustedRelativePaths() {
+        val api = MediariumApi("http://localhost:18265", "member-key")
+        assertEquals("/api/img/tmdb/w342/example.jpg", api.posterRequest("/example.jpg")!!.url.encodedPath)
+        for (invalid in listOf("//example.org/test.jpg", "/../test.jpg", "/test.jpg?x=1", "/test%2Ffile.jpg")) {
+            assertNull(api.posterRequest(invalid))
+        }
+    }
+
+    @Test
+    fun missingTrackedArtworkRecoversOnlyExactKindAndIdAndRetriesRead() = runTest {
+        var imageCalls = 0
+        var searchCalls = 0
+        val transport = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            assertEquals("GET", request.method)
+            assertEquals("localhost", request.url.host)
+            assertEquals("member-key", request.header("X-Api-Key"))
+            val response = Response.Builder().request(request).protocol(Protocol.HTTP_1_1).message("Response")
+            when (request.url.encodedPath) {
+                "/api/discover/search" -> {
+                    searchCalls++
+                    assertEquals("Test", request.url.queryParameter("q"))
+                    response.code(200).body("""[
+                        {"kind":"tv","tmdbId":42,"title":"Test","posterUrl":"/wrong.jpg"},
+                        {"kind":"movie","tmdbId":43,"title":"Test","posterUrl":"/other.jpg"},
+                        {"kind":"movie","tmdbId":42,"title":"Test","posterUrl":"/right.jpg"}
+                    ]""".toResponseBody()).build()
+                }
+                "/api/img/tmdb/w342/right.jpg" -> {
+                    imageCalls++
+                    if (imageCalls == 1) response.code(503).body("{}".toResponseBody()).build()
+                    else response.code(200).body(byteArrayOf(1, 2, 3).toResponseBody("image/jpeg".toMediaType())).build()
+                }
+                else -> error("Unexpected path")
+            }
+        }.build()
+        val api = MediariumApi("http://localhost:18265", "member-key", transport)
+        assertArrayEquals(byteArrayOf(1, 2, 3), api.posterForTitle(MediariumTitle("movie", 42, "Test", inLibrary = true)))
+        assertEquals(1, searchCalls)
+        assertEquals(2, imageCalls)
     }
 
     @Test
