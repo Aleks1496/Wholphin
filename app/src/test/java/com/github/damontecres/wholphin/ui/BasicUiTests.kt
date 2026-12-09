@@ -29,6 +29,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.damontecres.wholphin.api.mediarium.MediariumAddResult
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
 import com.github.damontecres.wholphin.api.mediarium.MediariumGroupedCatalog
+import com.github.damontecres.wholphin.api.mediarium.MediariumHttpException
 import com.github.damontecres.wholphin.api.mediarium.MediariumLibraryItem
 import com.github.damontecres.wholphin.api.mediarium.MediariumRelease
 import com.github.damontecres.wholphin.api.mediarium.MediariumReleaseSearch
@@ -279,6 +280,65 @@ class BasicUiTests {
         Assert.assertTrue(switchServerViewModel.state.value.addServerState is LoadingState.Error)
 
         composeTestRule.onNodeWithText("Server returned invalid response").assertIsDisplayed()
+    }
+
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land")
+    fun groupedCatalogueSearchScreenUsesFixtureResponseAndPreservesDownloads() {
+        val catalog = mockk<MediariumApi>()
+        coEvery { catalog.library() } returns emptyList()
+        coEvery { catalog.groupedCatalog("Open example") } returns MediariumGroupedCatalog.decode(
+            """{"query":"Open example","returnedCount":3,"eligibleCount":4,"omittedCount":1,"truncated":true,
+                "resolvedGroups":1,"unresolvedReleases":1,"groups":[
+                {"kind":"movie","tmdbId":42,"title":"Open example film","year":2020,"match":"exactTitleYear","releaseCount":2},
+                {"kind":"unknown","title":"Unidentified example","match":"unresolved","releaseCount":1}]}""",
+            "Open example",
+        )
+        composeTestRule.setContent {
+            WholphinTheme {
+                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp), groupedCatalogEnabled = true)
+            }
+        }
+        composeTestRule.onNodeWithText("Загрузки").assertIsFocused()
+        composeTestRule.onNodeWithTag("home_catalog_query").performTextInput("Open example")
+        composeTestRule.onNodeWithText("Найти").assertIsEnabled().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Open example film").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("Определено произведений: 1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Записей без точного соответствия: 1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Не показано из-за лимита: 1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Полнота поисковой выдачи не подтверждена").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Скачать").assertDoesNotExist()
+        coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
+        coVerify(exactly = 0) { catalog.search(any()) }
+        composeTestRule.onNodeWithText("Загрузки").performClick()
+        composeTestRule.onNodeWithText("Активных загрузок нет").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Open example film").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land")
+    fun groupedCatalogueSearchScreenShowsPermissionErrorInsteadOfEmptyResult() {
+        val catalog = mockk<MediariumApi>()
+        coEvery { catalog.library() } returns emptyList()
+        coEvery { catalog.groupedCatalog("Open example") } throws MediariumHttpException(403)
+        composeTestRule.setContent {
+            WholphinTheme {
+                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp), groupedCatalogEnabled = true)
+            }
+        }
+        composeTestRule.onNodeWithTag("home_catalog_query").performTextInput("Open example")
+        composeTestRule.onNodeWithText("Найти").assertIsEnabled().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Каталог пока недоступен для этого профиля.").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("Каталог пока недоступен для этого профиля.").assertIsDisplayed()
+        composeTestRule.onNodeWithText("В полученной выдаче записей нет").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Результаты каталога").assertDoesNotExist()
+        coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
+        coVerify(exactly = 0) { catalog.search(any()) }
     }
 
     @Test
