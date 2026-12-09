@@ -95,7 +95,6 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
     val confirmFocus = remember { FocusRequester() }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<MediariumTitle>()) }
     var catalogSearchCount by remember(api) { mutableStateOf<Int?>(null) }
     var groupedSnapshot by remember { mutableStateOf<MediariumGroupedCatalog?>(null) }
@@ -108,7 +107,6 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
         if (busy) return
         busy = true
         error = ""
-        message = ""
         scope.launch {
             try {
                 action()
@@ -228,7 +226,6 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
                     selected = null
                     showActivity = true
                     refreshActivity()
-                    if (activity.isEmpty()) message = "Активных загрузок нет"
                 }
             }) { Text("Загрузки") }
         }
@@ -265,7 +262,6 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
         }
         if (busy) Text("Загрузка…")
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-        if (message.isNotBlank()) Text(message)
         if (!showActivity && selected == null && !busy && error.isBlank()) {
             catalogSearchCount?.let { count ->
                 metadataCatalogSearchLines(count).forEach { line ->
