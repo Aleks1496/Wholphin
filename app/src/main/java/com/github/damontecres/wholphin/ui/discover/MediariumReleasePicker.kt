@@ -44,6 +44,8 @@ import com.github.damontecres.wholphin.api.mediarium.MediariumRelease
 import com.github.damontecres.wholphin.api.mediarium.MediariumReleaseSearch
 import com.github.damontecres.wholphin.api.mediarium.MediariumSearchedIndexer
 import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
+import com.github.damontecres.wholphin.api.mediarium.isUpcomingMovie
+import com.github.damontecres.wholphin.api.mediarium.premiereLabel
 import com.github.damontecres.wholphin.ui.components.Button
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -92,6 +94,12 @@ internal fun MediariumReleasePicker(
 
     LaunchedEffect(api, title.kind, title.tmdbId) {
         try {
+            // Defensive guard: a future movie must never be registered or
+            // searched even if this destination is opened directly.
+            if (title.isUpcomingMovie()) {
+                message = "Фильм ещё не вышел. Премьера: " + title.premiereLabel()
+                return@LaunchedEffect
+            }
             val prepared = api.prepareTitle(title)
             if (prepared.requested) {
                 message = "Заявка требует одобрения администратора."
