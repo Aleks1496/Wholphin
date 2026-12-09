@@ -30,6 +30,7 @@ import com.github.damontecres.wholphin.api.mediarium.MediariumApi
 import com.github.damontecres.wholphin.api.mediarium.MediariumRelease
 import com.github.damontecres.wholphin.api.mediarium.MediariumReleaseSearch
 import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
+import com.github.damontecres.wholphin.ui.discover.HomeMediaCatalogPage
 import com.github.damontecres.wholphin.ui.discover.MediariumReleasePicker
 import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.ScreensaverState
@@ -275,6 +276,22 @@ class BasicUiTests {
 
         composeTestRule.onNodeWithText("Server returned invalid response").assertIsDisplayed()
     }
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land")
+    fun catalogueInitiallyFocusesDownloadsAndLoadsActivity() {
+        val catalog = mockk<MediariumApi>()
+        coEvery { catalog.library() } returns emptyList()
+        composeTestRule.setContent {
+            WholphinTheme {
+                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp))
+            }
+        }
+        composeTestRule.onNodeWithText("Загрузки").assertIsDisplayed().assertIsEnabled().assertIsFocused()
+        composeTestRule.onNodeWithText("Активных загрузок нет").assertIsDisplayed()
+        coVerify(atLeast = 1) { catalog.library() }
+        coVerify(exactly = 0) { catalog.search(any()) }
+    }
+
     @OptIn(ExperimentalTestApi::class)
     @Test
     @Config(qualifiers = "w960dp-h540dp-land")
