@@ -16,6 +16,50 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MediariumApiTest {
+
+    @Test
+    fun searchCoverageDistinguishesLocalLimitAndUnknownUpstreamCoverage() {
+        val json = Json { ignoreUnknownKeys = true }
+        val result = json.decodeFromString<MediariumSearchCoverage>(
+            """{"eligibleCount":7,"returnedCount":5,"omittedCount":2,"truncated":true,"searchCompleteness":"unknown","sourceCounts":{"Fixture A":5,"Fixture B":2},"returnedSourceCounts":{"Fixture A":5},"extra":true}""",
+        )
+        assertTrue(result.countsConsistent())
+        assertEquals(listOf("Получено записей: 5", "Не показано из-за лимита: 2", "Полнота поисковой выдачи не подтверждена"), result.displayLines())
+        val full = result.copy(eligibleCount = 5, omittedCount = 0, truncated = false, sourceCounts = mapOf("Fixture A" to 5))
+        assertTrue(full.countsConsistent())
+        assertEquals(listOf("Получено записей: 5", "Полнота поисковой выдачи не подтверждена"), full.displayLines())
+    }
+
+    @Test
+    fun searchCoverageNeverTreatsMissingEmptyOrContradictoryCountsAsVerifiedAbsence() {
+        val json = Json { ignoreUnknownKeys = true }
+        val empty = json.decodeFromString<MediariumSearchCoverage>(
+            """{"returnedCount":0,"eligibleCount":0,"omittedCount":0,"truncated":false,"searchCompleteness":"unknown","sourceCounts":{},"returnedSourceCounts":{}}""",
+        )
+        assertTrue(empty.countsConsistent())
+        assertEquals(listOf("В полученной выдаче записей нет", "Полнота поисковой выдачи не подтверждена"), empty.displayLines())
+        val legacy = json.decodeFromString<MediariumSearchCoverage>("{}")
+        assertNull(legacy.returnedCount)
+        assertEquals("Количество полученных записей неизвестно", legacy.displayLines().first())
+        for (invalid in listOf(
+            empty.copy(returnedCount = -1),
+            empty.copy(eligibleCount = 1),
+            empty.copy(truncated = true),
+            empty.copy(returnedSourceCounts = mapOf("Fixture A" to 1)),
+            empty.copy(eligibleCount = Int.MAX_VALUE, returnedCount = Int.MAX_VALUE, omittedCount = 1, truncated = true, sourceCounts = null, returnedSourceCounts = null),
+        )) {
+            assertFalse(invalid.countsConsistent())
+            assertEquals("Не удалось подтвердить количество результатов", invalid.displayLines().first())
+        }
+        assertEquals("Полнота поисковой выдачи не подтверждена", empty.copy(searchCompleteness = "future-unknown-status").displayLines().last())
+    }
+
+    @Test
+    fun metadataCatalogSearchDoesNotClaimFileAvailability() {
+        assertEquals(listOf("В каталоге метаданных ничего не найдено", "Наличие файлов не проверено"), metadataCatalogSearchLines(0))
+        assertEquals(listOf("Найдено в каталоге: 12", "Наличие файлов не проверено"), metadataCatalogSearchLines(12))
+    }
+
     @Test
     fun preservesBasePathAndEncodesQueryWithoutExposingKey() {
         val api = MediariumApi("http://localhost:8264/media/", "sample-key")
