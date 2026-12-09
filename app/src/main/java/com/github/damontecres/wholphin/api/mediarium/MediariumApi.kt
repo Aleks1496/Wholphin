@@ -168,6 +168,48 @@ class MediariumApi(
         return execute<List<MediariumTitle>?>(request("discover", "search", query = query.trim())).orEmpty()
     }
 
+    /** Read-only catalogue metadata. Use a single bounded request, without
+     * retrying a long-running search or retaining file references. */
+    internal suspend fun groupedCatalog(query: String): MediariumGroupedCatalog {
+        val normalized = query.trim()
+        require(normalized.length in 1..200 && normalized.none { it.code < 32 })
+        val req = request("home-media", "availability", query = normalized)
+        val url = req.url.newBuilder().addQueryParameter("grouped", "1").build()
+        val searchClient = client.newBuilder()
+            .readTimeout(75, TimeUnit.SECONDS)
+            .callTimeout(85, TimeUnit.SECONDS)
+            .build()
+        val call = searchClient.newCall(req.newBuilder().url(url).build())
+        return kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: IOException) {
+                    continuation.resumeWith(Result.failure(e))
+                }
+
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val result = runCatching {
+                        response.use {
+                            if (!it.isSuccessful) throw MediariumHttpException(it.code)
+                            val body = it.body ?: throw IOException("Empty catalogue response")
+                            val limit = 4L * 1024 * 1024
+                            if (body.contentLength() > limit) throw IOException("Catalogue response too large")
+                            val source = body.source()
+                            val buffer = okio.Buffer()
+                            while (true) {
+                                val count = source.read(buffer, 8192)
+                                if (count < 0) break
+                                if (buffer.size > limit) throw IOException("Catalogue response too large")
+                            }
+                            MediariumGroupedCatalog.decode(buffer.readUtf8(), normalized)
+                        }
+                    }
+                    continuation.resumeWith(result)
+                }
+            })
+        }
+    }
+
     /** Discover search returns a year only on native v4.1.4. Fetch the exact
      * movie date by typed ID before offering release selection. No writes. */
     suspend fun moviePremiere(title: MediariumTitle): MediariumTitle {
