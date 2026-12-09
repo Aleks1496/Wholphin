@@ -3,6 +3,7 @@ package com.github.damontecres.wholphin.ui
 import android.app.Application
 import android.content.pm.ActivityInfo
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
@@ -27,10 +28,12 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.test.core.app.ApplicationProvider
 import com.github.damontecres.wholphin.api.mediarium.MediariumAddResult
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
+import com.github.damontecres.wholphin.api.mediarium.MediariumGroupedCatalog
 import com.github.damontecres.wholphin.api.mediarium.MediariumRelease
 import com.github.damontecres.wholphin.api.mediarium.MediariumReleaseSearch
 import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
 import com.github.damontecres.wholphin.ui.discover.HomeMediaCatalogPage
+import com.github.damontecres.wholphin.ui.discover.HomeMediaGroupedCatalogSummary
 import com.github.damontecres.wholphin.ui.discover.MediariumReleasePicker
 import com.github.damontecres.wholphin.services.ScreensaverService
 import com.github.damontecres.wholphin.services.ScreensaverState
@@ -276,6 +279,56 @@ class BasicUiTests {
 
         composeTestRule.onNodeWithText("Server returned invalid response").assertIsDisplayed()
     }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land")
+    fun groupedCatalogSummaryShowsTypedTitlesAndUnknownCoverage() {
+        val snapshot = MediariumGroupedCatalog.decode(
+            """{"query":"Example","returnedCount":3,"eligibleCount":3,"omittedCount":0,"truncated":false,
+              "resolvedGroups":2,"unresolvedReleases":1,"groups":[
+              {"kind":"movie","tmdbId":42,"title":"Example film","year":2020,"match":"exactTitleYear","releaseCount":1},
+              {"kind":"tv","tmdbId":42,"title":"Example show","year":2020,"match":"exactTitleYear","releaseCount":1},
+              {"kind":"unknown","title":"Unidentified example","match":"unresolved","releaseCount":1}]}""",
+            "Example",
+        )
+        composeTestRule.setContent {
+            WholphinTheme {
+                HomeMediaGroupedCatalogSummary(snapshot, Modifier.fillMaxSize().padding(24.dp))
+            }
+        }
+        composeTestRule.onNodeWithText("Определено произведений: 2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Записей без точного соответствия: 1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Полнота поисковой выдачи не подтверждена").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Example film").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Example show").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Фильм · 2020").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Сериал · 2020").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Скачать").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land")
+    fun catalogueSessionSwitchRefreshesActivityAndRestoresFocus() {
+        val first = mockk<MediariumApi>()
+        val second = mockk<MediariumApi>()
+        coEvery { first.library() } returns emptyList()
+        coEvery { second.library() } returns emptyList()
+        val active = mutableStateOf(first)
+        composeTestRule.setContent {
+            WholphinTheme {
+                HomeMediaCatalogPage(active.value, Modifier.fillMaxSize().padding(start = 80.dp))
+            }
+        }
+        composeTestRule.onNodeWithText("Загрузки").assertIsDisplayed().assertIsFocused()
+        composeTestRule.runOnIdle { active.value = second }
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching { coVerify(atLeast = 1) { second.library() } }.isSuccess
+        }
+        composeTestRule.onNodeWithText("Загрузки").assertIsDisplayed().assertIsFocused()
+        composeTestRule.onNodeWithText("Активных загрузок нет").assertIsDisplayed()
+        coVerify(exactly = 0) { second.search(any()) }
+    }
+
     @Test
     @Config(qualifiers = "w960dp-h540dp-land")
     fun catalogueInitiallyFocusesDownloadsAndLoadsActivity() {
