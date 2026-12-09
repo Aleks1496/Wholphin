@@ -47,6 +47,7 @@ import androidx.tv.material3.Card
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
+import com.github.damontecres.wholphin.api.mediarium.MediariumGroupedCatalog
 import com.github.damontecres.wholphin.api.mediarium.MediariumHttpException
 import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
 import com.github.damontecres.wholphin.api.mediarium.withPreviousArtwork
@@ -73,16 +74,20 @@ class HomeMediaCatalogViewModel @Inject constructor(repository: ServerRepository
 
 /** Native catalogue for the household. No setup, credentials or backend names. */
 @Composable
-fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
+fun HomeMediaCatalogPage(
+    api: MediariumApi,
+    modifier: Modifier = Modifier,
+    groupedCatalogEnabled: Boolean = false,
+) {
     // All remembered state and running effects belong to this API session.
     // Replacing the session disposes the previous search and detail screen.
-    key(api) {
-        HomeMediaCatalogSession(api, modifier)
+    key(api, groupedCatalogEnabled) {
+        HomeMediaCatalogSession(api, modifier, groupedCatalogEnabled)
     }
 }
 
 @Composable
-private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
+private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, groupedCatalogEnabled: Boolean) {
     val query = rememberTextFieldState()
     val scope = rememberCoroutineScope()
     val downloadsFocus = remember { FocusRequester() }
@@ -92,6 +97,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
     var message by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<MediariumTitle>()) }
     var catalogSearchCount by remember(api) { mutableStateOf<Int?>(null) }
+    var groupedSnapshot by remember { mutableStateOf<MediariumGroupedCatalog?>(null) }
     var activity by remember { mutableStateOf(emptyList<MediariumTitle>()) }
     var showActivity by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<MediariumTitle?>(null) }
@@ -204,8 +210,16 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
                     showActivity = false
                     results = emptyList()
                     catalogSearchCount = null
-                    results = api.search(query.text.toString()).filter { it.tmdbId > 0 && it.kind in setOf("movie", "tv") }.distinctBy { it.kind to it.tmdbId }
-                    catalogSearchCount = results.size
+                    groupedSnapshot = null
+                    val submittedQuery = query.text.toString()
+                    // Opt-in until the matching gateway contract is deployed.
+                    // Never convert an authorization or transport failure to an empty catalogue.
+                    if (groupedCatalogEnabled) {
+                        groupedSnapshot = api.groupedCatalog(submittedQuery)
+                    } else {
+                        results = api.search(submittedQuery).filter { it.tmdbId > 0 && it.kind in setOf("movie", "tv") }.distinctBy { it.kind to it.tmdbId }
+                        catalogSearchCount = results.size
+                    }
                 }
             }) { Text("Найти") }
             Button(modifier = Modifier.focusRequester(downloadsFocus), enabled = !busy, onClick = {
@@ -259,7 +273,10 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
             }
         }
         val visibleTitles = if (showActivity) activity else results
-        if (selected == null && visibleTitles.isNotEmpty()) {
+        val grouped = groupedSnapshot
+        if (!showActivity && selected == null && !busy && error.isBlank() && grouped != null) {
+            HomeMediaGroupedCatalogSummary(grouped, Modifier.weight(1f).fillMaxWidth())
+        } else if (selected == null && visibleTitles.isNotEmpty()) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(124.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
