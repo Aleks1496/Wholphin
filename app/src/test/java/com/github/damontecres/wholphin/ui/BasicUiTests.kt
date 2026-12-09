@@ -423,6 +423,8 @@ class BasicUiTests {
         }
         composeTestRule.onNodeWithText("Загрузки").assertIsDisplayed().assertIsEnabled().assertIsFocused()
         composeTestRule.onNodeWithText("Активных загрузок нет").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Проверка каталога").assertDoesNotExist()
+        coVerify(exactly = 0) { catalog.groupedCatalog(any()) }
         coVerify(atLeast = 1) { catalog.library() }
         coVerify(exactly = 0) { catalog.search(any()) }
     }
