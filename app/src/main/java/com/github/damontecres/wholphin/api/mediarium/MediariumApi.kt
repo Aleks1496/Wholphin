@@ -336,6 +336,63 @@ data class MediariumRelease(
     override fun toString(): String = "MediariumRelease(title=$title, source=$indexerName)"
 }
 
+/** Read-only accounting for an observed search response. Missing fields are
+ * unknown, not zero. Neither a full local response nor an empty one proves
+ * that the upstream catalogue was searched exhaustively.
+ */
+@Serializable
+data class MediariumSearchCoverage(
+    val returnedCount: Int? = null,
+    val eligibleCount: Int? = null,
+    val omittedCount: Int? = null,
+    val truncated: Boolean? = null,
+    val searchCompleteness: String? = null,
+    val sourceStatusAvailable: Boolean = false,
+    val paginationAvailable: Boolean = false,
+    val sourceCounts: Map<String, Int>? = null,
+    val returnedSourceCounts: Map<String, Int>? = null,
+) {
+    internal fun countsConsistent(): Boolean {
+        if (listOfNotNull(returnedCount, eligibleCount, omittedCount).any { it < 0 }) return false
+        if (returnedCount != null && eligibleCount != null && returnedCount > eligibleCount) return false
+        if (returnedCount != null && eligibleCount != null && omittedCount != null &&
+            returnedCount.toLong() + omittedCount.toLong() != eligibleCount.toLong()) return false
+        if (omittedCount != null && truncated != null && (omittedCount > 0) != truncated) return false
+        fun validCounts(counts: Map<String, Int>?, total: Int?): Boolean =
+            counts == null || (counts.values.all { it >= 0 } &&
+                (total == null || counts.values.sumOf { it.toLong() } == total.toLong()))
+        if (!validCounts(sourceCounts, eligibleCount) || !validCounts(returnedSourceCounts, returnedCount)) return false
+        if (sourceCounts != null && returnedSourceCounts != null &&
+            returnedSourceCounts.any { (name, count) -> count > (sourceCounts[name] ?: 0) }) return false
+        return true
+    }
+
+    /** Only the currently supported contract is interpreted. A future status
+     * value cannot accidentally turn into a claim of exhaustive coverage. */
+    internal fun displayLines(): List<String> = buildList {
+        if (!countsConsistent()) {
+            add("Не удалось подтвердить количество результатов")
+        } else {
+            returnedCount?.let {
+                add(if (it == 0) "В полученной выдаче записей нет" else "Получено записей: $it")
+            } ?: add("Количество полученных записей неизвестно")
+            if (truncated == true || (omittedCount ?: 0) > 0) {
+                val omitted = omittedCount
+                add(if (omitted != null && omitted > 0) "Не показано из-за лимита: $omitted" else "Достигнут лимит выдачи")
+            }
+        }
+        add("Полнота поисковой выдачи не подтверждена")
+    }
+}
+
+internal fun metadataCatalogSearchLines(count: Int): List<String> {
+    require(count >= 0)
+    return listOf(
+        if (count == 0) "В каталоге метаданных ничего не найдено" else "Найдено в каталоге: $count",
+        "Наличие файлов не проверено",
+    )
+}
+
 @Serializable
 data class MediariumReleaseSearch(
     val results: List<MediariumRelease> = emptyList(),
