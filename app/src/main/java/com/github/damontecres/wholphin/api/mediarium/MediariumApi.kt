@@ -15,6 +15,10 @@ import timber.log.Timber
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import java.io.IOException
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /** Native Mediarium v4 API. Independent of Seerr and its generated models.
@@ -164,11 +168,21 @@ class MediariumApi(
         return execute<List<MediariumTitle>?>(request("discover", "search", query = query.trim())).orEmpty()
     }
 
+    /** Discover search returns a year only on native v4.1.4. Fetch the exact
+     * movie date by typed ID before offering release selection. No writes. */
+    suspend fun moviePremiere(title: MediariumTitle): MediariumTitle {
+        if (title.kind != "movie" || title.tmdbId <= 0) return title
+        val detail = execute<NativePremiereMetadata>(request("tmdb", "movies", title.tmdbId.toString()))
+        check(detail.tmdbId == title.tmdbId) { "Unexpected movie metadata" }
+        return title.copy(releaseDate = detail.releaseDate?.takeIf { it.isNotBlank() } ?: title.releaseDate)
+    }
+
     /** The server enforces account permissions and handles duplicate titles.
      * Do not automatically replay a write whose result is unknown.
      */
     suspend fun addTitle(title: MediariumTitle): MediariumAddResult {
         require(title.tmdbId > 0 && !title.inLibrary)
+        require(!title.isUpcomingMovie()) { "Movie has not premiered" }
         val endpoint = when (title.kind) {
             "movie" -> "movies"
             "tv" -> "series"
@@ -186,6 +200,7 @@ class MediariumApi(
     /** Register only a title, never start a download. Resolve a duplicate by typed TMDB ID. */
     suspend fun prepareTitle(title: MediariumTitle): MediariumAddResult {
         require(title.tmdbId > 0 && title.kind in setOf("movie", "tv"))
+        require(!title.isUpcomingMovie()) { "Movie has not premiered" }
         if (!title.inLibrary) {
             try { return addTitle(title) }
             catch (e: MediariumHttpException) { if (e.status != 409) throw e }
@@ -261,7 +276,7 @@ class MediariumApi(
                     else -> row.status ?: "missing"
                 }
                 MediariumLibraryItem(row.id, kind, row.tmdbId, row.title, status,
-                    row.year, row.poster(), row.overview, job?.progressPct, row.episodeCount, row.downloadedCount)
+                    row.year, row.poster(), row.overview, job?.progressPct, row.episodeCount, row.downloadedCount, row.releaseDate)
             }
         }
     }
@@ -396,6 +411,22 @@ data class MediariumTitle(
     val displayPercent: Int? get() = progressPct?.takeIf { it.isFinite() && it in 0.0..100.0 }?.toInt()
 }
 
+internal fun MediariumTitle.premiereDate(): LocalDate? {
+    if (kind != "movie") return null
+    val raw = releaseDate?.takeIf { it.matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")) } ?: return null
+    return try { LocalDate.parse(raw) } catch (_: DateTimeParseException) { null }
+}
+
+internal fun MediariumTitle.isUpcomingMovie(today: LocalDate = LocalDate.now()): Boolean =
+    kind == "movie" && status !in setOf("downloaded", "available", "completed") &&
+        premiereDate()?.isAfter(today) == true
+
+internal fun MediariumTitle.premiereLabel(): String? =
+    premiereDate()?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.ROOT))
+
+@Serializable
+private data class NativePremiereMetadata(val tmdbId: Int, val releaseDate: String? = null)
+
 @Serializable
 data class MediariumRequests(val requests: List<MediariumRequest>? = null, val pending: Int = 0)
 
@@ -428,6 +459,7 @@ private data class NativeLibraryRow(
     val episodeCount: Int? = null,
     val downloadedCount: Int? = null,
     val copyOf: Long? = null,
+    val releaseDate: String? = null,
     val posterPath: String? = null,
     @kotlinx.serialization.SerialName("poster_path") val rawPosterPath: String? = null,
 ) {
@@ -476,7 +508,8 @@ data class MediariumLibraryItem(
     val id: Long, val kind: String, val tmdbId: Int, val title: String, val status: String,
     val year: Int = 0, val posterUrl: String? = null, val overview: String? = null,
     val progressPct: Double? = null, val episodeCount: Int? = null, val downloadedCount: Int? = null,
+    val releaseDate: String? = null,
 ) {
     fun asTitle() = MediariumTitle(kind, tmdbId, title, year, true, status, posterUrl, overview,
-        progressPct = progressPct, episodeCount = episodeCount, downloadedCount = downloadedCount)
+        releaseDate = releaseDate, progressPct = progressPct, episodeCount = episodeCount, downloadedCount = downloadedCount)
 }
