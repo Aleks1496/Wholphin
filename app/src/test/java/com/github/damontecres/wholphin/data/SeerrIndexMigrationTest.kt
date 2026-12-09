@@ -27,6 +27,15 @@ class SeerrIndexMigrationTest {
             .allowMainThreadQueries()
             .build()
 
+    private inline fun <T> withDatabase(name: String, block: (AppDatabase) -> T): T {
+        val db = open(name)
+        try {
+            return block(db)
+        } finally {
+            db.close()
+        }
+    }
+
     private fun assertIndex(db: AppDatabase) {
         val sqlite = db.openHelper.writableDatabase
         sqlite.query("PRAGMA index_info($index)").use { cursor ->
@@ -42,7 +51,7 @@ class SeerrIndexMigrationTest {
         val name = "fresh-index-test.db"
         context.deleteDatabase(name)
         try {
-            open(name).use { assertIndex(it) }
+            withDatabase(name) { assertIndex(it) }
         } finally {
             context.deleteDatabase(name)
         }
@@ -74,7 +83,7 @@ class SeerrIndexMigrationTest {
                 old.execSQL("INSERT INTO seerr_users (jellyfinUserRowId,serverId,authMethod,username,credential) VALUES (7,3,'API_KEY','fixture','test-credential')")
                 old.version = 41
             }
-            open(name).use { migrated ->
+            withDatabase(name) { migrated ->
                 assertIndex(migrated)
                 val db = migrated.openHelper.writableDatabase
                 db.query("SELECT accessToken FROM users WHERE rowId=7").use { cursor ->
