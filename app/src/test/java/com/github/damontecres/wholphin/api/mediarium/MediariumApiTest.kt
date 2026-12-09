@@ -68,6 +68,52 @@ class MediariumApiTest {
     }
 
     @Test
+    fun premiereDateDistinguishesFutureTodayPastAndUnknown() {
+        val today = java.time.LocalDate.of(2026, 12, 9)
+        val movie = MediariumTitle("movie", 42, "Test", releaseDate = "2026-12-18")
+        assertTrue(movie.isUpcomingMovie(today))
+        assertEquals("18.12.2026", movie.premiereLabel())
+        assertFalse(movie.copy(releaseDate = "2026-12-09").isUpcomingMovie(today))
+        assertFalse(movie.copy(releaseDate = "2026-12-08").isUpcomingMovie(today))
+        for (date in listOf(null, "", "2026", "2026-02-30", "invalid")) {
+            assertFalse(movie.copy(releaseDate = date).isUpcomingMovie(today))
+            assertNull(movie.copy(releaseDate = date).premiereLabel())
+        }
+        assertFalse(movie.copy(kind = "tv").isUpcomingMovie(today))
+        assertFalse(movie.copy(status = "downloaded").isUpcomingMovie(today))
+        assertEquals(movie.releaseDate, movie.copy(releaseDate = null).withPreviousArtwork(movie).releaseDate)
+    }
+
+    @Test
+    fun premiereLookupUsesTypedReadOnlyEndpointAndPreventsEarlyRegistration() = runTest {
+        val calls = mutableListOf<String>()
+        val transport = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            calls.add(req.method + " " + req.url.encodedPath)
+            assertEquals("GET", req.method)
+            assertEquals("/api/tmdb/movies/42", req.url.encodedPath)
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("""{"tmdbId":42,"releaseDate":"2099-12-18","releaseStatus":"In Production"}""".toResponseBody()).build()
+        }.build()
+        val api = MediariumApi("http://localhost:8264", "test", transport)
+        val future = api.moviePremiere(MediariumTitle("movie", 42, "Test", year = 2099))
+        assertTrue(future.isUpcomingMovie())
+        assertEquals("18.12.2099", future.premiereLabel())
+        for (operation in listOf<suspend () -> Any>({ api.addTitle(future) }, { api.prepareTitle(future) })) {
+            try {
+                operation()
+                fail("Future movie should not be registered")
+            } catch (_: IllegalArgumentException) {
+                // Refused before network access.
+            }
+        }
+        assertEquals(listOf("GET /api/tmdb/movies/42"), calls)
+        val show = MediariumTitle("tv", 42, "Show")
+        assertEquals(show, api.moviePremiere(show))
+        assertEquals(1, calls.size)
+    }
+
+    @Test
     fun parsesNativeReadEndpoints() = runTest {
         val transport = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
