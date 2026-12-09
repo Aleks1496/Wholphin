@@ -128,6 +128,25 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
         }
     }
 
+    // Keep the working catalogue reachable even when the diagnostic preview is enabled.
+    // The preview is read-only and never implicitly falls back to another search.
+    fun searchCatalogue(grouped: Boolean) {
+        run("search") {
+            selected = null
+            showActivity = false
+            results = emptyList()
+            catalogSearchCount = null
+            groupedSnapshot = null
+            val submittedQuery = query.text.toString()
+            if (grouped) {
+                groupedSnapshot = api.groupedCatalog(submittedQuery)
+            } else {
+                results = api.search(submittedQuery).filter { it.tmdbId > 0 && it.kind in setOf("movie", "tv") }.distinctBy { it.kind to it.tmdbId }
+                catalogSearchCount = results.size
+            }
+        }
+    }
+
     suspend fun refreshActivity() {
         // Keep catalogue artwork when the library/queue refresh has sparse metadata.
         val known = (results + activity + listOfNotNull(selected, picking))
@@ -204,23 +223,13 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
         EditTextBox(state = query, modifier = Modifier.testTag("home_catalog_query"), enabled = !busy)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(enabled = !busy && query.text.isNotBlank(), onClick = {
-                run("search") {
-                    selected = null
-                    showActivity = false
-                    results = emptyList()
-                    catalogSearchCount = null
-                    groupedSnapshot = null
-                    val submittedQuery = query.text.toString()
-                    // Opt-in until the matching gateway contract is deployed.
-                    // Never convert an authorization or transport failure to an empty catalogue.
-                    if (groupedCatalogEnabled) {
-                        groupedSnapshot = api.groupedCatalog(submittedQuery)
-                    } else {
-                        results = api.search(submittedQuery).filter { it.tmdbId > 0 && it.kind in setOf("movie", "tv") }.distinctBy { it.kind to it.tmdbId }
-                        catalogSearchCount = results.size
-                    }
-                }
+                searchCatalogue(false)
             }) { Text("Найти") }
+            if (groupedCatalogEnabled) {
+                Button(enabled = !busy && query.text.isNotBlank(), onClick = {
+                    searchCatalogue(true)
+                }) { Text("Проверка каталога") }
+            }
             Button(modifier = Modifier.focusRequester(downloadsFocus), enabled = !busy, onClick = {
                 run("activity") {
                     selected = null
