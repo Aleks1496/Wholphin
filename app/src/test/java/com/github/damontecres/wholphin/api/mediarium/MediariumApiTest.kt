@@ -18,6 +18,56 @@ import org.junit.Test
 class MediariumApiTest {
 
     @Test
+    fun groupedCatalogMetadataKeepsTypedIdentitiesAndUnresolvedCountSeparate() {
+        val raw = """
+            {"query":"Example","returnedCount":4,"eligibleCount":4,"omittedCount":0,"truncated":false,
+             "searchCompleteness":"unknown","resolvedGroups":2,"unresolvedReleases":1,
+             "groups":[
+               {"kind":"movie","tmdbId":42,"title":"Example","year":2020,"match":"exactTitleYear","releaseCount":2},
+               {"kind":"tv","tmdbId":42,"title":"Example","year":2020,"match":"exactTitleYear","releaseCount":1},
+               {"kind":"unknown","title":"Unidentified example","match":"unresolved","releaseCount":1}
+             ]}
+        """.trimIndent()
+        val snapshot = MediariumGroupedCatalog.decode(raw, "Example")
+        assertEquals(listOf("movie", "tv"), snapshot.titles.map { it.kind })
+        assertEquals(1, snapshot.unresolvedCount)
+        assertEquals(4, snapshot.coverage.returnedCount)
+        assertEquals("Определено произведений: 2", snapshot.summaryLines().takeLast(2).first())
+        assertEquals("Записей без точного соответствия: 1", snapshot.summaryLines().last())
+    }
+
+    @Test
+    fun groupedCatalogMetadataRejectsMismatchedCountsAndGuessedIdentities() {
+        val raw = """
+            {"query":"Example","returnedCount":1,"eligibleCount":1,"omittedCount":0,"truncated":false,
+             "resolvedGroups":1,"unresolvedReleases":0,
+             "groups":[{"kind":"movie","tmdbId":42,"title":"Example","year":2020,"match":"exactTitleYear","releaseCount":1}]}
+        """.trimIndent()
+        for (invalid in listOf(
+            raw.replace("\"returnedCount\":1", "\"returnedCount\":2"),
+            raw.replace("\"resolvedGroups\":1", "\"resolvedGroups\":0"),
+            raw.replace("\"match\":\"exactTitleYear\"", "\"match\":\"guessed\""),
+            raw.replace("\"tmdbId\":42", "\"tmdbId\":0"),
+            raw.replace("\"kind\":\"movie\"", "\"kind\":\"unknown\""),
+        )) {
+            assertTrue(runCatching { MediariumGroupedCatalog.decode(invalid, "Example") }.isFailure)
+        }
+        assertTrue(runCatching { MediariumGroupedCatalog.decode(raw, "Different query") }.isFailure)
+    }
+
+    @Test
+    fun groupedCatalogMetadataEmptyResultRetainsUnknownCoverage() {
+        val snapshot = MediariumGroupedCatalog.decode(
+            """{"query":"Example","returnedCount":0,"eligibleCount":0,"omittedCount":0,"truncated":false,"groups":[],"resolvedGroups":0,"unresolvedReleases":0}""",
+            "Example",
+        )
+        assertTrue(snapshot.titles.isEmpty())
+        assertEquals(0, snapshot.unresolvedCount)
+        assertTrue(snapshot.summaryLines().contains("Полнота поисковой выдачи не подтверждена"))
+    }
+
+
+    @Test
     fun searchCoverageDistinguishesLocalLimitAndUnknownUpstreamCoverage() {
         val json = Json { ignoreUnknownKeys = true }
         val result = json.decodeFromString<MediariumSearchCoverage>(
