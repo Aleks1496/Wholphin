@@ -101,15 +101,21 @@ class MediariumApi(
         }
 
     internal fun posterRequest(posterUrl: String?): Request? {
-        val url = posterUrl?.toHttpUrlOrNull() ?: return null
-        if (url.scheme != "https" || url.host != "image.tmdb.org" || url.port != 443 ||
-            url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null
-        ) return null
-        val parts = url.pathSegments
-        if (parts.size != 4 || parts[0] != "t" || parts[1] != "p" ||
-            !Regex("[A-Za-z0-9_-]{4,64}\\.(jpg|jpeg|png)").matches(parts[3])
-        ) return null
-        return request("img", "tmdb", "w342", parts[3]).newBuilder()
+        val raw = posterUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val filename = if (raw.startsWith("/")) {
+            // Native metadata may contain a bare TMDB poster path rather than a full URL.
+            raw.removePrefix("/")
+        } else {
+            val url = raw.toHttpUrlOrNull() ?: return null
+            if (url.scheme != "https" || url.host != "image.tmdb.org" || url.port != 443 ||
+                url.username.isNotEmpty() || url.password.isNotEmpty() || url.query != null || url.fragment != null
+            ) return null
+            val parts = url.pathSegments
+            if (parts.size != 4 || parts[0] != "t" || parts[1] != "p") return null
+            parts[3]
+        }
+        if (!Regex("[A-Za-z0-9_-]{4,64}\\.(jpg|jpeg|png)").matches(filename)) return null
+        return request("img", "tmdb", "w342", filename).newBuilder()
             .header("Accept", "image/jpeg,image/png").build()
     }
 
@@ -130,6 +136,31 @@ class MediariumApi(
             }
             buffer.readByteArray()
         }
+    }
+
+    /** Recover missing tracked artwork without changing the queue or sending credentials outside the gateway. */
+    suspend fun posterForTitle(title: MediariumTitle): ByteArray? {
+        suspend fun fetch(url: String?): ByteArray? {
+            if (posterRequest(url) == null) return null
+            repeat(2) { attempt ->
+                try {
+                    poster(url)?.let { return it }
+                } catch (e: IOException) {
+                    Timber.w("Home catalog artwork transport %s", e.javaClass.simpleName)
+                }
+                if (attempt == 0) kotlinx.coroutines.delay(750L)
+            }
+            return null
+        }
+        fetch(title.posterUrl)?.let { return it }
+        if (!title.inLibrary || title.tmdbId <= 0 || title.title.isBlank()) return null
+        // Search is already available through the household gateway. Match BOTH
+        // kind and TMDB ID; never use an unrelated title or the first result.
+        val fallback = search(title.title).firstOrNull {
+            it.kind == title.kind && it.tmdbId == title.tmdbId && posterRequest(it.posterUrl) != null
+        }?.posterUrl
+        if (fallback == title.posterUrl) return null
+        return fetch(fallback)
     }
 
     suspend fun version(): MediariumVersion = execute(request("version", authenticated = false))
