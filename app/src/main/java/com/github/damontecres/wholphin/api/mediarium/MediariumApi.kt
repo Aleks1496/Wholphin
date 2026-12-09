@@ -132,9 +132,21 @@ class MediariumApi(
      * The caller runs this only when the poster card is composed, not on every queue poll.
      */
     suspend fun posterForTitle(title: MediariumTitle): ByteArray? {
+        suspend fun fetch(url: String?): ByteArray? {
+            if (tmdbPosterFilename(url) == null) return null
+            repeat(2) { attempt ->
+                try {
+                    poster(url)?.let { return it }
+                } catch (e: IOException) {
+                    Timber.w("Home catalog artwork transport %s", e.javaClass.simpleName)
+                }
+                if (attempt == 0) kotlinx.coroutines.delay(750L)
+            }
+            return null
+        }
         val original = tmdbPosterFilename(title.posterUrl)
         if (original != null) {
-            poster(title.posterUrl)?.let { return it }
+            fetch(title.posterUrl)?.let { return it }
         }
         if (title.tmdbId <= 0 || title.kind !in setOf("movie", "tv")) return null
         val metadata = execute<NativePosterMetadata>(
@@ -142,7 +154,7 @@ class MediariumApi(
         )
         val fallback = metadata.poster()
         if (fallback == null || tmdbPosterFilename(fallback) == original) return null
-        return poster(fallback)
+        return fetch(fallback)
     }
 
     suspend fun version(): MediariumVersion = execute(request("version", authenticated = false))
