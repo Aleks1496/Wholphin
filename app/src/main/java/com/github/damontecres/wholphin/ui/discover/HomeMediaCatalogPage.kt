@@ -70,14 +70,14 @@ class HomeMediaCatalogViewModel @Inject constructor(repository: ServerRepository
 fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
     val query = rememberTextFieldState()
     val scope = rememberCoroutineScope()
-    val focus = remember { FocusRequester() }
+    val downloadsFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<MediariumTitle>()) }
     var activity by remember { mutableStateOf(emptyList<MediariumTitle>()) }
-    var showActivity by remember { mutableStateOf(false) }
+    var showActivity by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<MediariumTitle?>(null) }
     var picking by remember { mutableStateOf<MediariumTitle?>(null) }
 
@@ -134,7 +134,7 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
     }
 
     BackHandler(enabled = selected != null && picking == null) { selected = null }
-    LaunchedEffect(Unit) { focus.tryRequestFocus() }
+    LaunchedEffect(Unit) { downloadsFocus.tryRequestFocus() }
     LaunchedEffect(selected?.kind, selected?.tmdbId, picking) {
         if (selected != null && picking == null) confirmFocus.tryRequestFocus()
     }
@@ -151,7 +151,7 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
 
     Column(modifier = modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Поиск фильмов и сериалов", style = MaterialTheme.typography.headlineSmall)
-        EditTextBox(state = query, enabled = !busy, modifier = Modifier.focusRequester(focus))
+        EditTextBox(state = query, enabled = !busy)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(enabled = !busy && query.text.isNotBlank(), onClick = {
                 run("search") {
@@ -162,7 +162,7 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
                     if (results.isEmpty()) message = "Ничего не найдено"
                 }
             }) { Text("Найти") }
-            Button(enabled = !busy, onClick = {
+            Button(modifier = Modifier.focusRequester(downloadsFocus), enabled = !busy, onClick = {
                 run("activity") {
                     selected = null
                     showActivity = true
@@ -219,10 +219,10 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
 
 @Composable
 private fun HomeMediaPosterCard(api: MediariumApi, title: MediariumTitle, onClick: () -> Unit) {
-    val image by produceState<ImageBitmap?>(null, api, title.posterUrl) {
+    val image by produceState<ImageBitmap?>(null, api, title.kind, title.tmdbId, title.posterUrl) {
         value = null
         try {
-            val bytes = api.poster(title.posterUrl)
+            val bytes = api.posterForTitle(title)
             value = bytes?.let {
                 withContext(Dispatchers.IO) {
                     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
