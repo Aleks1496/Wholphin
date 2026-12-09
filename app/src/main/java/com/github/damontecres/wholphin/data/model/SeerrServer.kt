@@ -49,6 +49,7 @@ data class SeerrServer(
         ),
     ],
     primaryKeys = ["jellyfinUserRowId", "serverId"],
+    indices = [Index("serverId")],
 )
 data class SeerrUser(
     val jellyfinUserRowId: Int,
