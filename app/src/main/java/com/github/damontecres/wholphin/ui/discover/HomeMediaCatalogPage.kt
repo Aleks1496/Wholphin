@@ -50,6 +50,8 @@ import com.github.damontecres.wholphin.api.mediarium.MediariumHttpException
 import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
 import com.github.damontecres.wholphin.api.mediarium.withPreviousArtwork
 import com.github.damontecres.wholphin.api.mediarium.tmdbPosterFilename
+import com.github.damontecres.wholphin.api.mediarium.isUpcomingMovie
+import com.github.damontecres.wholphin.api.mediarium.premiereLabel
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.components.EditTextBox
@@ -142,9 +144,31 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
         }
     }
 
+    // The discover endpoint provides a year, not the exact release date.
+    // Key the result to the selected movie; never reuse another title's date.
+    val movieId = selected?.takeIf { it.kind == "movie" }?.tmdbId
+    var premiereChecked by remember(movieId) { mutableStateOf(false) }
+    var premiereUnavailable by remember(movieId) { mutableStateOf(false) }
+    var premiereTitle by remember(movieId) { mutableStateOf<MediariumTitle?>(null) }
+    LaunchedEffect(api, movieId) {
+        val movie = selected?.takeIf { it.kind == "movie" } ?: return@LaunchedEffect
+        premiereChecked = false
+        premiereUnavailable = false
+        try {
+            premiereTitle = api.moviePremiere(movie)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.w("Home catalog premiere metadata %s", e.javaClass.simpleName)
+            premiereUnavailable = true
+        } finally {
+            premiereChecked = true
+        }
+    }
+
     BackHandler(enabled = selected != null && picking == null) { selected = null }
     LaunchedEffect(Unit) { downloadsFocus.tryRequestFocus() }
-    LaunchedEffect(selected?.kind, selected?.tmdbId, picking) {
+    LaunchedEffect(selected?.kind, selected?.tmdbId, picking, premiereChecked) {
         if (selected != null && picking == null) confirmFocus.tryRequestFocus()
     }
 
@@ -180,23 +204,33 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
                 }
             }) { Text("Загрузки") }
         }
-        selected?.let { title ->
+        selected?.let { original ->
+            val title = if (original.kind == "movie") original.copy(
+                releaseDate = premiereTitle?.takeIf { it.tmdbId == original.tmdbId }?.releaseDate ?: original.releaseDate,
+            ) else original
+            val checkingPremiere = title.kind == "movie" && !premiereChecked
+            val upcoming = title.isUpcomingMovie()
+            val canChoose = !checkingPremiere && !upcoming &&
+                (!title.inLibrary || title.kind == "tv" || title.status in setOf("missing", "failed", "stopped"))
             Text(title.title, style = MaterialTheme.typography.headlineSmall)
             if (title.year > 0) Text(title.year.toString())
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                 Box(Modifier.width(156.dp)) { HomeMediaPosterCard(api, title) {} }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(homeMediaStatus(title), style = MaterialTheme.typography.titleMedium)
+                    title.premiereLabel()?.let { Text("Премьера: $it") }
+                    if (checkingPremiere) Text("Проверяем дату премьеры…")
+                    else if (title.kind == "movie" && title.premiereLabel() == null) Text(if (premiereUnavailable) "Не удалось уточнить дату премьеры" else "Дата премьеры неизвестна")
             title.overview?.takeIf { it.isNotBlank() }?.let {
                 Text(it, maxLines = 7, overflow = TextOverflow.Ellipsis)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!title.inLibrary || title.kind == "tv" || title.status in setOf("missing", "failed", "stopped")) {
+                if (canChoose) {
                     Button(modifier = Modifier.focusRequester(confirmFocus), enabled = !busy, onClick = {
                         picking = title
                     }) { Text("Выбрать раздачу") }
                 }
-                Button(modifier = if (title.inLibrary && title.kind != "tv" && title.status !in setOf("missing", "failed", "stopped")) Modifier.focusRequester(confirmFocus) else Modifier, enabled = !busy, onClick = { selected = null }) { Text("Назад") }
+                Button(modifier = if (!canChoose) Modifier.focusRequester(confirmFocus) else Modifier, enabled = !busy, onClick = { selected = null }) { Text("Назад") }
             }
                 }
             }
@@ -268,6 +302,7 @@ private fun HomeMediaPosterCard(api: MediariumApi, title: MediariumTitle, onClic
 }
 
 private fun homeMediaStatus(title: MediariumTitle): String {
+    if (title.isUpcomingMovie()) return "Фильм ещё не вышел"
     if (!title.inLibrary) return if (title.kind == "movie") "Фильм" else "Сериал"
     val state = when (title.status) {
         "missing" -> "Ожидает загрузки"
