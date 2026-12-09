@@ -18,6 +18,54 @@ import org.junit.Test
 class MediariumApiTest {
 
     @Test
+    fun groupedCatalogueRequestUsesReadOnlyContractAndDiscardsExtraFields() = runTest {
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val transport = OkHttpClient.Builder().addInterceptor { chain ->
+            val req = chain.request()
+            requests.incrementAndGet()
+            assertEquals("GET", req.method)
+            assertEquals("/api/home-media/availability", req.url.encodedPath)
+            assertEquals("Open example & Co", req.url.queryParameter("q"))
+            assertEquals("1", req.url.queryParameter("grouped"))
+            assertEquals("fixture-key", req.header("X-Api-Key"))
+            assertFalse(req.url.toString().contains("fixture-key"))
+            val body = """
+                {"query":"Open example & Co","returnedCount":1,"eligibleCount":1,
+                 "omittedCount":0,"truncated":false,"resolvedGroups":1,"unresolvedReleases":0,
+                 "groups":[{"kind":"movie","tmdbId":42,"title":"Open example","year":2020,
+                 "match":"exactTitleYear","releaseCount":1,"extra":"unneeded value"}]}
+            """.trimIndent()
+            Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build()
+        val api = MediariumApi("http://localhost:8264", "fixture-key", transport)
+        val snapshot = api.groupedCatalog(" Open example & Co ")
+        assertEquals(42, snapshot.titles.single().tmdbId)
+        assertFalse(snapshot.toString().contains("unneeded value"))
+        assertEquals(1, requests.get())
+        for (invalid in listOf("", " ", "a".repeat(201), "a\nb")) {
+            assertTrue(runCatching { api.groupedCatalog(invalid) }.exceptionOrNull() is IllegalArgumentException)
+        }
+        assertEquals(1, requests.get())
+    }
+
+    @Test
+    fun groupedCatalogueAuthorizationFailureIsNotAnEmptySnapshot() = runTest {
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val transport = OkHttpClient.Builder().addInterceptor { chain ->
+            requests.incrementAndGet()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(403).message("Forbidden").body("{}".toResponseBody()).build()
+        }.build()
+        val api = MediariumApi("http://localhost:8264", "fixture-key", transport)
+        val error = runCatching { api.groupedCatalog("Open example") }.exceptionOrNull()
+        assertTrue(error is MediariumHttpException)
+        assertEquals(403, (error as MediariumHttpException).status)
+        assertEquals(1, requests.get())
+    }
+
+
+    @Test
     fun groupedCatalogMetadataKeepsTypedIdentitiesAndUnresolvedCountSeparate() {
         val raw = """
             {"query":"Example","returnedCount":4,"eligibleCount":4,"omittedCount":0,"truncated":false,
