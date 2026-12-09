@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,6 +74,15 @@ class HomeMediaCatalogViewModel @Inject constructor(repository: ServerRepository
 /** Native catalogue for the household. No setup, credentials or backend names. */
 @Composable
 fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
+    // All remembered state and running effects belong to this API session.
+    // Replacing the session disposes the previous search and detail screen.
+    key(api) {
+        HomeMediaCatalogSession(api, modifier)
+    }
+}
+
+@Composable
+private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
     val query = rememberTextFieldState()
     val scope = rememberCoroutineScope()
     val downloadsFocus = remember { FocusRequester() }
