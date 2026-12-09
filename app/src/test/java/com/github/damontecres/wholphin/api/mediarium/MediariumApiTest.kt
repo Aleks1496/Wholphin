@@ -383,6 +383,7 @@ class MediariumApiTest {
     @Test
     fun posterFallbackUsesTypedLocalMetadataAndImageEndpoints() = runTest {
         val calls = mutableListOf<String>()
+        var imageCalls = 0
         val transport = OkHttpClient.Builder().addInterceptor { chain ->
             val req = chain.request()
             assertEquals("10.4.222.127", req.url.host)
@@ -390,6 +391,10 @@ class MediariumApiTest {
             assertEquals("GET", req.method)
             calls.add(req.url.encodedPath)
             val image = req.url.encodedPath.startsWith("/api/img/")
+            if (image && ++imageCalls == 1) {
+                return@addInterceptor Response.Builder().request(req).protocol(Protocol.HTTP_1_1)
+                    .code(503).message("Temporary failure").body("{}".toResponseBody()).build()
+            }
             val body = when (req.url.encodedPath) {
                 "/api/tmdb/movies/42" -> """{"poster_path":"/example.jpg"}"""
                 "/api/img/tmdb/w342/example.jpg" -> "synthetic image"
@@ -400,7 +405,7 @@ class MediariumApiTest {
         }.build()
         val api = MediariumApi("http://10.4.222.127:8266/", "synthetic-session", transport, useJellyfinSession = true)
         assertNotNull(api.posterForTitle(MediariumTitle("movie", 42, "Test")))
-        assertEquals(listOf("/api/tmdb/movies/42", "/api/img/tmdb/w342/example.jpg"), calls)
+        assertEquals(listOf("/api/tmdb/movies/42", "/api/img/tmdb/w342/example.jpg", "/api/img/tmdb/w342/example.jpg"), calls)
         calls.clear()
         assertNotNull(api.posterForTitle(MediariumTitle("movie", 42, "Test", posterUrl = "/example.jpg")))
         assertEquals(listOf("/api/img/tmdb/w342/example.jpg"), calls)
