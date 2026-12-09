@@ -289,6 +289,7 @@ class BasicUiTests {
     fun groupedCatalogueSearchScreenUsesFixtureResponseAndPreservesDownloads() {
         val catalog = mockk<MediariumApi>()
         coEvery { catalog.library() } returns emptyList()
+        coEvery { catalog.search("Open example") } returns emptyList()
         coEvery { catalog.groupedCatalog("Open example") } returns MediariumGroupedCatalog.decode(
             """{"query":"Open example","returnedCount":3,"eligibleCount":4,"omittedCount":1,"truncated":true,
                 "resolvedGroups":1,"unresolvedReleases":1,"groups":[
@@ -303,7 +304,7 @@ class BasicUiTests {
         }
         composeTestRule.onNodeWithText("Загрузки").assertIsFocused()
         composeTestRule.onNodeWithTag("home_catalog_query").performTextInput("Open example")
-        composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.onNodeWithText("Проверка каталога").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.waitForIdle()
         coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
@@ -319,6 +320,14 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Загрузки").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.onNodeWithText("Активных загрузок нет").assertIsDisplayed()
         composeTestRule.onNodeWithText("Open example film").assertDoesNotExist()
+        // The ordinary search must remain available when preview is enabled.
+        composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.waitForIdle()
+        coVerify(exactly = 1) { catalog.search("Open example") }
+        coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
+        composeTestRule.onNodeWithText("В каталоге метаданных ничего не найдено").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Наличие файлов не проверено").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Определено произведений: 1").assertDoesNotExist()
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -334,7 +343,7 @@ class BasicUiTests {
             }
         }
         composeTestRule.onNodeWithTag("home_catalog_query").performTextInput("Open example")
-        composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.onNodeWithText("Проверка каталога").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.waitForIdle()
         coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
