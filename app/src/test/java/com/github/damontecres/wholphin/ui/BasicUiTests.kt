@@ -283,6 +283,7 @@ class BasicUiTests {
     }
 
 
+    @OptIn(ExperimentalTestApi::class)
     @Test
     @Config(qualifiers = "w960dp-h540dp-land")
     fun groupedCatalogueSearchScreenUsesFixtureResponseAndPreservesDownloads() {
@@ -302,7 +303,9 @@ class BasicUiTests {
         }
         composeTestRule.onNodeWithText("Загрузки").assertIsFocused()
         composeTestRule.onNodeWithTag("home_catalog_query").performTextInput("Open example")
-        composeTestRule.onNodeWithText("Найти").assertIsEnabled().performClick()
+        composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.waitForIdle()
+        coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             composeTestRule.onAllNodesWithText("Open example film").fetchSemanticsNodes().isNotEmpty()
         }
@@ -313,11 +316,12 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Скачать").assertDoesNotExist()
         coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
         coVerify(exactly = 0) { catalog.search(any()) }
-        composeTestRule.onNodeWithText("Загрузки").performClick()
+        composeTestRule.onNodeWithText("Загрузки").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.onNodeWithText("Активных загрузок нет").assertIsDisplayed()
         composeTestRule.onNodeWithText("Open example film").assertDoesNotExist()
     }
 
+    @OptIn(ExperimentalTestApi::class)
     @Test
     @Config(qualifiers = "w960dp-h540dp-land")
     fun groupedCatalogueSearchScreenShowsPermissionErrorInsteadOfEmptyResult() {
@@ -330,7 +334,9 @@ class BasicUiTests {
             }
         }
         composeTestRule.onNodeWithTag("home_catalog_query").performTextInput("Open example")
-        composeTestRule.onNodeWithText("Найти").assertIsEnabled().performClick()
+        composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.waitForIdle()
+        coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             composeTestRule.onAllNodesWithText("Каталог пока недоступен для этого профиля.").fetchSemanticsNodes().isNotEmpty()
         }
