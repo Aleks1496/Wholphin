@@ -33,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -202,7 +203,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
 
     Column(modifier = modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Поиск фильмов и сериалов", style = MaterialTheme.typography.headlineSmall)
-        EditTextBox(state = query, enabled = !busy)
+        EditTextBox(state = query, modifier = Modifier.testTag("home_catalog_query"), enabled = !busy)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(enabled = !busy && query.text.isNotBlank(), onClick = {
                 run("search") {
