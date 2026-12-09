@@ -52,6 +52,7 @@ import com.github.damontecres.wholphin.api.mediarium.withPreviousArtwork
 import com.github.damontecres.wholphin.api.mediarium.tmdbPosterFilename
 import com.github.damontecres.wholphin.api.mediarium.isUpcomingMovie
 import com.github.damontecres.wholphin.api.mediarium.premiereLabel
+import com.github.damontecres.wholphin.api.mediarium.metadataCatalogSearchLines
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.components.EditTextBox
@@ -80,6 +81,7 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
     var error by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<MediariumTitle>()) }
+    var catalogSearchCount by remember(api) { mutableStateOf<Int?>(null) }
     var activity by remember { mutableStateOf(emptyList<MediariumTitle>()) }
     var showActivity by remember { mutableStateOf(true) }
     var selected by remember { mutableStateOf<MediariumTitle?>(null) }
@@ -191,8 +193,9 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
                     selected = null
                     showActivity = false
                     results = emptyList()
+                    catalogSearchCount = null
                     results = api.search(query.text.toString()).filter { it.tmdbId > 0 && it.kind in setOf("movie", "tv") }.distinctBy { it.kind to it.tmdbId }
-                    if (results.isEmpty()) message = "Ничего не найдено"
+                    catalogSearchCount = results.size
                 }
             }) { Text("Найти") }
             Button(modifier = Modifier.focusRequester(downloadsFocus), enabled = !busy, onClick = {
@@ -238,6 +241,13 @@ fun HomeMediaCatalogPage(api: MediariumApi, modifier: Modifier = Modifier) {
         if (busy) Text("Загрузка…")
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
         if (message.isNotBlank()) Text(message)
+        if (!showActivity && selected == null && !busy && error.isBlank()) {
+            catalogSearchCount?.let { count ->
+                metadataCatalogSearchLines(count).forEach { line ->
+                    Text(line, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
         val visibleTitles = if (showActivity) activity else results
         if (selected == null && visibleTitles.isNotEmpty()) {
             LazyVerticalGrid(
