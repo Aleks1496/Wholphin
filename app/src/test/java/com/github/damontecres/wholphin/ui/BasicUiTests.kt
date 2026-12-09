@@ -29,6 +29,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.damontecres.wholphin.api.mediarium.MediariumAddResult
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
 import com.github.damontecres.wholphin.api.mediarium.MediariumGroupedCatalog
+import com.github.damontecres.wholphin.api.mediarium.MediariumLibraryItem
 import com.github.damontecres.wholphin.api.mediarium.MediariumRelease
 import com.github.damontecres.wholphin.api.mediarium.MediariumReleaseSearch
 import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
@@ -311,21 +312,27 @@ class BasicUiTests {
     fun catalogueSessionSwitchRefreshesActivityAndRestoresFocus() {
         val first = mockk<MediariumApi>()
         val second = mockk<MediariumApi>()
-        coEvery { first.library() } returns emptyList()
-        coEvery { second.library() } returns emptyList()
-        val active = mutableStateOf(first)
+        coEvery { first.library() } returns listOf(MediariumLibraryItem(1, "movie", 41, "First profile item", "missing"))
+        coEvery { second.library() } returns listOf(MediariumLibraryItem(2, "movie", 42, "Second profile item", "missing"))
+        coEvery { first.posterForTitle(any()) } returns null
+        coEvery { second.posterForTitle(any()) } returns null
+        val useSecond = mutableStateOf(false)
         composeTestRule.setContent {
             WholphinTheme {
-                HomeMediaCatalogPage(active.value, Modifier.fillMaxSize().padding(start = 80.dp))
+                HomeMediaCatalogPage(if (useSecond.value) second else first, Modifier.fillMaxSize().padding(start = 80.dp))
             }
         }
         composeTestRule.onNodeWithText("Загрузки").assertIsDisplayed().assertIsFocused()
-        composeTestRule.runOnIdle { active.value = second }
+        composeTestRule.onAllNodesWithText("First profile item").fetchSemanticsNodes().also {
+            Assert.assertTrue("First profile activity must be visible", it.isNotEmpty())
+        }
+        composeTestRule.runOnIdle { useSecond.value = true }
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            runCatching { coVerify(atLeast = 1) { second.library() } }.isSuccess
+            composeTestRule.onAllNodesWithText("Second profile item").fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.onNodeWithText("Загрузки").assertIsDisplayed().assertIsFocused()
-        composeTestRule.onNodeWithText("Активных загрузок нет").assertIsDisplayed()
+        Assert.assertTrue(composeTestRule.onAllNodesWithText("First profile item").fetchSemanticsNodes().isEmpty())
+        coVerify(atLeast = 1) { second.library() }
         coVerify(exactly = 0) { second.search(any()) }
     }
 
