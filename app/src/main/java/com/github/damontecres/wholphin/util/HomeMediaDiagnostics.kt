@@ -1,6 +1,8 @@
 package com.github.damontecres.wholphin.util
 
 import java.io.File
+import com.github.damontecres.wholphin.BuildConfig
+import android.util.Base64
 
 /**
  * Structured, opt-in diagnostic journal. Never accept arbitrary log messages,
@@ -33,17 +35,18 @@ internal class HomeMediaDiagnosticJournal(
     }
 
     @Synchronized
-    fun record(event: Event, outcome: Outcome, durationMs: Long, status: Int = 0, count: Int = 0, unresolved: Int = 0, method: Method = Method.NONE, bytes: Long = -1, error: Throwable? = null) {
+    fun record(event: Event, outcome: Outcome, durationMs: Long, status: Int = 0, count: Int = 0, unresolved: Int = 0, method: Method = Method.NONE, bytes: Long = -1, error: Throwable? = null): String? {
         val now = clock()
         val hour = now / HOUR
-        if (!directory.exists() && !directory.mkdirs()) return
+        if (!directory.exists() && !directory.mkdirs()) return null
         val slot = File(directory, "hour-${hour % 48}.log")
-        if (slot.exists() && slot.lastModified() / HOUR != hour && !slot.delete()) return
+        if (slot.exists() && slot.lastModified() / HOUR != hour && !slot.delete()) return null
         val line = "$now ${event.name} ${outcome.name} durationMs=${durationMs.coerceAtLeast(0)} status=${status.coerceIn(0, 599)} count=${count.coerceAtLeast(0)} unresolved=${unresolved.coerceAtLeast(0)} method=${method.name} bytes=${bytes.coerceAtLeast(-1)}${failureDetails(error)}\n"
-        if (slot.length() + line.length > slotLimit) return
+        if (slot.length() + line.length > slotLimit) return null
         slot.appendText(line, Charsets.UTF_8)
         slot.setLastModified(now)
         prune(now)
+        return line
     }
 
     @Synchronized
@@ -77,8 +80,17 @@ internal object HomeMediaDiagnostics {
     @Volatile
     private var journal: HomeMediaDiagnosticJournal? = null
 
+    @Volatile
+    private var syslog: HomeMediaSyslog? = null
+
     fun initialize(directory: File) {
         journal = HomeMediaDiagnosticJournal(directory)
+        // Missing or invalid CA disables network transport, not local diagnostics.
+        syslog = runCatching {
+            BuildConfig.HOME_MEDIA_SYSLOG_CA_DER.takeIf { it.isNotBlank() }?.let {
+                HomeMediaSyslog("10.4.222.127", Base64.decode(it, Base64.NO_WRAP), { DebugLogTree.INSTANCE.enabled })
+            }
+        }.getOrNull()
     }
 
     fun record(
@@ -94,7 +106,9 @@ internal object HomeMediaDiagnostics {
     ) {
         if (!DebugLogTree.INSTANCE.enabled) return
         // Instrumentation must never break the application or its HTTP calls.
-        runCatching { journal?.record(event, outcome, durationMs, status, count, unresolved, method, bytes, error) }
+        runCatching {
+            journal?.record(event, outcome, durationMs, status, count, unresolved, method, bytes, error)?.let { syslog?.offer(it) }
+        }
     }
 
     fun snapshot(): String = journal?.snapshot().orEmpty()
