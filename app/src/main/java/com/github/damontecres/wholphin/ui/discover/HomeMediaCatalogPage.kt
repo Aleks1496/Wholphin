@@ -47,6 +47,7 @@ import androidx.lifecycle.ViewModel
 import androidx.tv.material3.Card
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
 import com.github.damontecres.wholphin.api.mediarium.MediariumGroupedCatalog
 import com.github.damontecres.wholphin.api.mediarium.MediariumHttpException
@@ -78,7 +79,7 @@ class HomeMediaCatalogViewModel @Inject constructor(repository: ServerRepository
 fun HomeMediaCatalogPage(
     api: MediariumApi,
     modifier: Modifier = Modifier,
-    groupedCatalogEnabled: Boolean = false,
+    groupedCatalogEnabled: Boolean = BuildConfig.HOME_MEDIA_GROUPED_CATALOG_PREVIEW,
 ) {
     // All remembered state and running effects belong to this API session.
     // Replacing the session disposes the previous search and detail screen.
