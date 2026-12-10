@@ -1,7 +1,5 @@
 package com.github.damontecres.wholphin.ui
 
-import com.github.damontecres.wholphin.BuildConfig
-
 import android.app.Application
 import android.content.pm.ActivityInfo
 import androidx.compose.foundation.layout.fillMaxSize
@@ -289,10 +287,9 @@ class BasicUiTests {
     @OptIn(ExperimentalTestApi::class)
     @Test
     @Config(qualifiers = "w960dp-h540dp-land")
-    fun groupedCatalogueSearchScreenUsesFixtureResponseAndPreservesDownloads() {
+    fun groupedCatalogueSearchOpensTitleDetailsAndReleasePicker() {
         val catalog = mockk<MediariumApi>()
         coEvery { catalog.library() } returns emptyList()
-        coEvery { catalog.search("Open example") } returns emptyList()
         coEvery { catalog.groupedCatalog("Open example") } returns MediariumGroupedCatalog.decode(
             """{"query":"Open example","returnedCount":3,"eligibleCount":4,"omittedCount":1,"truncated":true,
                 "resolvedGroups":1,"unresolvedReleases":1,"groups":[
@@ -300,42 +297,67 @@ class BasicUiTests {
                 {"kind":"unknown","title":"Unidentified example","match":"unresolved","releaseCount":1}]}""",
             "Open example",
         )
+        coEvery { catalog.moviePremiere(any()) } returns MediariumTitle("movie", 42, "Open example film", 2020)
+        coEvery { catalog.posterForTitle(any()) } returns null
+        coEvery { catalog.prepareTitle(any()) } returns MediariumAddResult(id = 7L, status = "missing")
+        coEvery { catalog.releases("movie", 7L, null, null, null) } returns MediariumReleaseSearch()
+
         composeTestRule.setContent {
             WholphinTheme {
-                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp), groupedCatalogEnabled = true)
+                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp))
             }
         }
         composeTestRule.onNodeWithText("Загрузки").assertIsFocused()
-        composeTestRule.onNodeWithText("Проверка каталога").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.onNodeWithText("Проверка каталога").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.onNodeWithText("Введите название фильма или сериала.").assertIsDisplayed()
         coVerify(exactly = 0) { catalog.groupedCatalog(any()) }
         coVerify(exactly = 0) { catalog.search(any()) }
+
         composeTestRule.onNodeWithTag("home_catalog_query").performTextInput("Open example")
-        composeTestRule.onNodeWithText("Проверка каталога").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
-        composeTestRule.waitForIdle()
-        coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
+        composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             composeTestRule.onAllNodesWithText("Open example film").fetchSemanticsNodes().isNotEmpty()
         }
+        coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
         composeTestRule.onNodeWithText("Определено произведений: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Раздач: 2").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Записей без точного соответствия: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Не показано из-за лимита: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Полнота поисковой выдачи не подтверждена").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Скачать").assertDoesNotExist()
-        coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
-        coVerify(exactly = 0) { catalog.search(any()) }
+
+        // Selecting a grouped result must open the detail page for that exact TMDB identity.
+        composeTestRule.onNodeWithTag("grouped_catalog_item_movie-42")
+            .assertIsEnabled()
+            .performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Выбрать раздачу").fetchSemanticsNodes().isNotEmpty()
+        }
+        coVerify(exactly = 1) {
+            catalog.moviePremiere(match { it.kind == "movie" && it.tmdbId == 42 })
+        }
+        composeTestRule.onNodeWithText("Выбрать раздачу").assertIsEnabled().performClickEnter()
+
+        // Details lead to the existing release picker; no download starts until a release is chosen.
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Найдено: 0").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("Подходящих раздач не найдено.").assertIsDisplayed()
+        coVerify(exactly = 1) {
+            catalog.prepareTitle(match { it.kind == "movie" && it.tmdbId == 42 })
+        }
+        coVerify(exactly = 1) { catalog.releases("movie", 7L, null, null, null) }
+        coVerify(exactly = 0) { catalog.grab(any(), any(), any(), any(), any()) }
+
+        composeTestRule.onNodeWithText("Назад").assertIsEnabled().performClickEnter()
+        composeTestRule.onNodeWithText("Выбрать раздачу").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Назад").assertIsEnabled().performClickEnter()
+        composeTestRule.onNodeWithText("Определено произведений: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Загрузки").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.onNodeWithText("Активных загрузок нет").assertIsDisplayed()
         composeTestRule.onNodeWithText("Open example film").assertDoesNotExist()
-        // The ordinary search must remain available when preview is enabled.
-        composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
-        composeTestRule.waitForIdle()
-        coVerify(exactly = 1) { catalog.search("Open example") }
         coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
-        composeTestRule.onNodeWithText("В каталоге метаданных ничего не найдено").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Наличие файлов не проверено").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Определено произведений: 1").assertDoesNotExist()
+        coVerify(exactly = 0) { catalog.search(any()) }
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -347,11 +369,11 @@ class BasicUiTests {
         coEvery { catalog.groupedCatalog("Open example") } throws MediariumHttpException(403)
         composeTestRule.setContent {
             WholphinTheme {
-                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp), groupedCatalogEnabled = true)
+                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp))
             }
         }
         composeTestRule.onNodeWithTag("home_catalog_query").performTextInput("Open example")
-        composeTestRule.onNodeWithText("Проверка каталога").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.waitForIdle()
         coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
@@ -361,7 +383,6 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("В полученной выдаче записей нет").assertDoesNotExist()
         composeTestRule.onNodeWithText("Результаты каталога").assertDoesNotExist()
         coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
-        coVerify(exactly = 0) { catalog.search(any()) }
     }
 
     @Test
@@ -382,9 +403,15 @@ class BasicUiTests {
         Assert.assertEquals("tv", snapshot.titles[2].kind)
         val catalog = mockk<MediariumApi>()
         coEvery { catalog.poster(any()) } returns null
+        val selectedTmdbId = mutableStateOf(0)
         composeTestRule.setContent {
             WholphinTheme {
-                HomeMediaGroupedCatalogSummary(snapshot, catalog, Modifier.fillMaxSize().padding(24.dp))
+                HomeMediaGroupedCatalogSummary(
+                    snapshot,
+                    catalog,
+                    Modifier.fillMaxSize().padding(24.dp),
+                    onSelect = { selectedTmdbId.value = it.tmdbId ?: 0 },
+                )
             }
         }
         composeTestRule.onNodeWithText("Определено произведений: 3").assertIsDisplayed()
@@ -397,6 +424,8 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Раздач: 2").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Источники: NoNaMe Club: 1 · RuTor: 1").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("A short example synopsis").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("grouped_catalog_item_movie-42").performClick()
+        composeTestRule.runOnIdle { Assert.assertEquals(42, selectedTmdbId.value) }
         composeTestRule.waitForIdle()
         coVerify(exactly = 1) { catalog.poster("https://image.tmdb.org/t/p/w342/example.jpg") }
         composeTestRule.onNodeWithText("Скачать").assertDoesNotExist()
@@ -428,7 +457,7 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Загрузки").assertIsDisplayed().assertIsFocused()
         Assert.assertTrue(composeTestRule.onAllNodesWithText("First profile item").fetchSemanticsNodes().isEmpty())
         coVerify(atLeast = 1) { second.library() }
-        coVerify(exactly = 0) { second.search(any()) }
+        coVerify(exactly = 0) { second.groupedCatalog(any()) }
     }
 
     @Test
@@ -438,35 +467,15 @@ class BasicUiTests {
         coEvery { catalog.library() } returns emptyList()
         composeTestRule.setContent {
             WholphinTheme {
-                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp), groupedCatalogEnabled = false)
+                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp))
             }
         }
         composeTestRule.onNodeWithText("Загрузки").assertIsDisplayed().assertIsEnabled().assertIsFocused()
         composeTestRule.onNodeWithText("Активных загрузок нет").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Найти").assertIsDisplayed()
         composeTestRule.onNodeWithText("Проверка каталога").assertDoesNotExist()
         coVerify(exactly = 0) { catalog.groupedCatalog(any()) }
         coVerify(atLeast = 1) { catalog.library() }
-        coVerify(exactly = 0) { catalog.search(any()) }
-    }
-
-    @Test
-    @Config(qualifiers = "w960dp-h540dp-land")
-    fun catalogueBuildFlagControlsPreviewButtonWithoutAutomaticSearch() {
-        val catalog = mockk<MediariumApi>()
-        coEvery { catalog.library() } returns emptyList()
-        composeTestRule.setContent {
-            WholphinTheme {
-                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp))
-            }
-        }
-        composeTestRule.onNodeWithText("Загрузки").assertIsDisplayed().assertIsFocused()
-        composeTestRule.onNodeWithText("Найти").assertIsDisplayed()
-        if (BuildConfig.HOME_MEDIA_GROUPED_CATALOG_PREVIEW) {
-            composeTestRule.onNodeWithText("Проверка каталога").assertIsDisplayed()
-        } else {
-            composeTestRule.onNodeWithText("Проверка каталога").assertDoesNotExist()
-        }
-        coVerify(exactly = 0) { catalog.groupedCatalog(any()) }
         coVerify(exactly = 0) { catalog.search(any()) }
     }
 
