@@ -1,6 +1,7 @@
 package com.github.damontecres.wholphin.util
 
 import java.io.File
+import java.util.UUID
 import com.github.damontecres.wholphin.BuildConfig
 import android.util.Base64
 
@@ -76,6 +77,23 @@ internal class HomeMediaDiagnosticJournal(
     }
 }
 
+/** Random local identifier; not an account, Android ID, MAC or authentication token. */
+internal fun diagnosticInstallationId(directory: File): String {
+    check(directory.isDirectory || directory.mkdirs())
+    val file = File(directory, "installation-id")
+    val existing = if (file.isFile && file.length() == 32L) file.readText() else ""
+    if (Regex("[a-f0-9]{32}").matches(existing)) return existing
+    val id = UUID.randomUUID().toString().replace("-", "")
+    val temp = File.createTempFile("installation-", ".tmp", directory)
+    try {
+        temp.writeText(id)
+        check(temp.renameTo(file)) { "Cannot persist diagnostic installation identifier" }
+    } finally {
+        temp.delete()
+    }
+    return id
+}
+
 internal object HomeMediaDiagnostics {
     @Volatile
     private var journal: HomeMediaDiagnosticJournal? = null
@@ -88,7 +106,11 @@ internal object HomeMediaDiagnostics {
         // Missing or invalid CA disables network transport, not local diagnostics.
         syslog = runCatching {
             BuildConfig.HOME_MEDIA_SYSLOG_CA_DER.takeIf { it.isNotBlank() }?.let {
-                HomeMediaSyslog("10.4.222.127", Base64.decode(it, Base64.NO_WRAP), { DebugLogTree.INSTANCE.enabled })
+                HomeMediaSyslog(
+                    "10.4.222.127", Base64.decode(it, Base64.NO_WRAP),
+                    { DebugLogTree.INSTANCE.enabled },
+                    installation = diagnosticInstallationId(directory),
+                )
             }
         }.getOrNull()
     }
