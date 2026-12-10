@@ -652,6 +652,7 @@
     <string name="series_continueing">по настоящее время</string>
     <string name="in_app_screensaver">Использовать встроенную заставку приложения</string>
     <string name="delete_item">Вы уверены, что хотите удалить этот элемент?</string>
+    <string name="delete_media_consequence">При удалении медиафайлы могут стать недоступны всем пользователям сервера.</string>
     <string name="show_media_management">Показывать параметры управления медиатекой</string>
     <string name="actor">Актёр</string>
     <string name="composer">Композитор</string>
