@@ -23,6 +23,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -317,7 +318,7 @@ class BasicUiTests {
             composeTestRule.onAllNodesWithText("Open example film").fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.onNodeWithText("Определено произведений: 1").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Раздач: 2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Раздач: 2").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Записей без точного соответствия: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Не показано из-за лимита: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Полнота поисковой выдачи не подтверждена").assertIsDisplayed()
@@ -372,8 +373,8 @@ class BasicUiTests {
               {"kind":"movie","tmdbId":42,"title":"Example film","year":2020,"match":"exactTitleYear","releaseCount":2,
                "posterPath":"/api/img/tmdb/w342/example.jpg","overview":"A short example synopsis",
                "sourceCounts":{"NoNaMe Club":1,"RuTor":1}},
-              {"kind":"tv","tmdbId":42,"title":"Example show","year":2020,"match":"exactTitleYear","releaseCount":1},
               {"kind":"movie","tmdbId":144336,"title":"Саботаж","year":2014,"match":"verifiedProductionYearAlias","releaseCount":1},
+              {"kind":"tv","tmdbId":42,"title":"Example show","year":2020,"match":"exactTitleYear","releaseCount":1},
               {"kind":"unknown","title":"Unidentified example","match":"unresolved","releaseCount":1}]}""",
             "Example",
         )
@@ -388,11 +389,11 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Записей без точного соответствия: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Полнота поисковой выдачи не подтверждена").assertIsDisplayed()
         composeTestRule.onNodeWithText("Example film").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Example show").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Саботаж").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Example show").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Саботаж").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Фильм · 2020").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Сериал · 2020").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Фильм · 2014").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Сериал · 2020").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Фильм · 2014").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Раздач: 2").assertIsDisplayed()
         composeTestRule.onNodeWithText("Источники: NoNaMe Club: 1 · RuTor: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("A short example synopsis").assertIsDisplayed()
