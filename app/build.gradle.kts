@@ -93,8 +93,6 @@ configure<ApplicationExtension> {
         testInstrumentationRunner = "com.github.damontecres.wholphin.test.WholphinTestRunner"
 
         buildConfigField("long", "BUILD_TIME", (previewBuildTime.orNull?.toLong() ?: System.currentTimeMillis()).toString())
-        // Explicit opt-in for a signed catalogue acceptance-test build only.
-        buildConfigField("boolean", "HOME_MEDIA_GROUPED_CATALOG_PREVIEW", (providers.environmentVariable("HOME_MEDIA_GROUPED_CATALOG_PREVIEW").orNull == "1").toString())
         // Public X.509 CA certificate only; no private key or session credential.
         val syslogCa = providers.environmentVariable("HOME_MEDIA_SYSLOG_CA_DER").orElse("").get()
         require(syslogCa.length <= 8192 && syslogCa.matches(Regex("[A-Za-z0-9+/=]*"))) { "Invalid Syslog CA encoding" }
