@@ -5,6 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Base64
+import com.github.damontecres.wholphin.BuildConfig
+import java.io.ByteArrayInputStream
+import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 import androidx.core.content.FileProvider
 import com.github.damontecres.wholphin.util.Version
 import kotlinx.coroutines.CancellationException
@@ -26,6 +34,12 @@ internal class HomeMediaUpdater(
 ) {
     companion object {
         const val BASE = "https://github.com/Aleks1496/Wholphin/releases/download/"
+        internal const val LAN_BASE = "https://10.4.222.127:8447/wholphin/"
+        internal fun localUrl(url: String): String? = when {
+            url == LATEST_MANIFEST_URL -> LAN_BASE + "latest/update-manifest.json"
+            url.startsWith(BASE) && Regex("v0\\.1\\.[1-9][0-9]*/(update-manifest\\.json|Wholphin-debug\\.apk|Wholphin-from-[0-9]+-to-[0-9]+\\.hmdiff)").matches(url.removePrefix(BASE)) -> LAN_BASE + "download/" + url.removePrefix(BASE)
+            else -> null
+        }
         const val PACKAGE = "com.github.damontecres.wholphin.homemedia.debug"
         const val LATEST_RELEASE_INFO_URL = "https://github.com/Aleks1496/Wholphin/releases/latest/download/update-info.json"
         const val LATEST_MANIFEST_URL = "https://github.com/Aleks1496/Wholphin/releases/latest/download/update-manifest.json"
@@ -101,9 +115,33 @@ internal class HomeMediaUpdater(
 
     private val http = client.newBuilder().callTimeout(10, TimeUnit.MINUTES).readTimeout(45, TimeUnit.SECONDS).build()
 
-    private fun loadManifest(url: String, target: Int? = null): Manifest? =
+    private val lanHttp: OkHttpClient? by lazy {
+        runCatching {
+            val bytes = Base64.decode(BuildConfig.HOME_MEDIA_SYSLOG_CA_DER, Base64.NO_WRAP)
+            val cert = CertificateFactory.getInstance("X.509").generateCertificate(ByteArrayInputStream(bytes))
+            val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null); setCertificateEntry("home-media-ca", cert) }
+            val trust = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
+            val manager = trust.trustManagers.single() as X509TrustManager
+            val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(manager), null) }
+            OkHttpClient.Builder().sslSocketFactory(ssl.socketFactory, manager)
+                .followRedirects(false).followSslRedirects(false).proxy(java.net.Proxy.NO_PROXY)
+                .connectTimeout(3, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS)
+                .callTimeout(10, TimeUnit.MINUTES).build()
+        }.getOrNull()
+    }
+
+    private fun loadManifest(url: String, target: Int? = null): Manifest? {
+        val local = localUrl(url)
+        if (local != null) {
+            val transport = lanHttp?.newBuilder()?.callTimeout(5, TimeUnit.SECONDS)?.build()
+            if (transport != null) readManifest(transport, local, target)?.let { return it }
+        }
+        return readManifest(http, url, target)
+    }
+
+    private fun readManifest(transport: OkHttpClient, url: String, target: Int?): Manifest? =
         try {
-            http.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            transport.newCall(Request.Builder().url(url).build()).execute().use { response ->
                 if (!response.isSuccessful) {
                     Timber.w("Update manifest request failed: HTTP ${response.code}")
                     null
@@ -147,8 +185,34 @@ internal class HomeMediaUpdater(
         expectedHash: String?,
         callback: DownloadCallback,
     ) {
+        // Only try local assets with a verified manifest hash; same checks apply to fallback.
+        val local = localUrl(url)
+        val transport = lanHttp
+        if (local != null && transport != null && expectedHash != null && expectedSize != null) {
+            try {
+                downloadFrom(transport, local, target, expectedSize, expectedHash, callback)
+                Timber.i("Home-media update downloaded from LAN mirror")
+                return
+            } catch (ex: CancellationException) {
+                throw ex
+            } catch (ex: Exception) {
+                target.delete()
+                Timber.w(ex, "LAN update unavailable; trying GitHub")
+            }
+        }
+        downloadFrom(http, url, target, expectedSize, expectedHash, callback)
+    }
+
+    private suspend fun downloadFrom(
+        transport: OkHttpClient,
+        url: String,
+        target: File,
+        expectedSize: Long?,
+        expectedHash: String?,
+        callback: DownloadCallback,
+    ) {
         val coroutine = currentCoroutineContext()
-        http.newCall(Request.Builder().url(url).build()).execute().use { response ->
+        transport.newCall(Request.Builder().url(url).build()).execute().use { response ->
             check(response.isSuccessful) { "Update download failed: HTTP ${response.code}" }
             val declared = response.body.contentLength()
             val limit = expectedSize ?: ApkDelta.MAX_APK_BYTES
