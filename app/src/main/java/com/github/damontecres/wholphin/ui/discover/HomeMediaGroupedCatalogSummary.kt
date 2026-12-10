@@ -2,6 +2,7 @@ package com.github.damontecres.wholphin.ui.discover
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,10 +30,13 @@ internal fun HomeMediaGroupedCatalogSummary(
             items(snapshot.titles, key = { "${it.kind}-${it.tmdbId}" }) { title ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     Text(title.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${if (title.kind == "movie") "Фильм" else "Сериал"} · ${title.year}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            "${if (title.kind == "movie") "Фильм" else "Сериал"} · ${title.year}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Text("Раздач: ${title.releaseCount}", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
         }
