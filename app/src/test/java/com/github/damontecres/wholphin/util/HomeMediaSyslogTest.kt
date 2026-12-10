@@ -16,6 +16,24 @@ class HomeMediaSyslogTest {
     }
 
     @Test
+    fun installationIdentityIsStableAndDistinctAndValidated() {
+        val root = java.nio.file.Files.createTempDirectory("syslog-id-test").toFile()
+        try {
+            val a = java.io.File(root, "first")
+            val b = java.io.File(root, "second")
+            val first = diagnosticInstallationId(a)
+            assertTrue(first.matches(Regex("[a-f0-9]{32}")))
+            assertEquals(first, diagnosticInstallationId(a))
+            assertNotEquals(first, diagnosticInstallationId(b))
+            val frame = syslogFrame("1800000000000 SEARCH COMPLETE", first).toString(Charsets.UTF_8)
+            assertTrue(frame.contains(" $first Wholphin - HM-DIAG - "))
+            assertTrue(runCatching { syslogFrame("1800000000000 SEARCH COMPLETE", "invalid id") }.isFailure)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
     fun transportErrorsUseWarningSeverityAndSingleFrame() {
         val frame = syslogFrame("1800000000000 AUTH TRANSPORT\r\nnext")
         val message = frame.toString(Charsets.UTF_8).substringAfter(' ')
