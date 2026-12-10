@@ -3,9 +3,7 @@ package com.github.damontecres.wholphin.api.mediarium
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** Display-only metadata projection. No file references or source links are
- * retained. Incomplete and unidentified records remain visible as counts.
- */
+/** Display-only metadata projection. It retains no file references or source links. */
 @Serializable
 internal data class MediariumCatalogGroup(
     val kind: String,
@@ -14,6 +12,19 @@ internal data class MediariumCatalogGroup(
     val releaseCount: Int,
     val tmdbId: Int? = null,
     val year: Int? = null,
+    val posterPath: String? = null,
+    val overview: String? = null,
+    val sourceCounts: Map<String, Int> = emptyMap(),
+) {
+    /** Convert only the adapter's fixed local artwork path to a canonical TMDB URL. */
+    fun posterUrl(): String? {
+        val filename = GROUPED_POSTER_PATH.matchEntire(posterPath ?: "")?.groupValues?.get(1) ?: return null
+        return "https://image.tmdb.org/t/p/w342/$filename"
+    }
+}
+
+private val GROUPED_POSTER_PATH = Regex(
+    "/api/img/tmdb/w342/([A-Za-z0-9_-]{4,64}\\.(?:jpg|jpeg|png|webp))",
 )
 
 @Serializable
@@ -38,9 +49,7 @@ internal data class MediariumGroupedCatalog(
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
 
-        /** Decode metadata from an existing grouped response, never request
-         * files or infer an identity for an unmatched row.
-         */
+        /** Decode metadata from the grouped response; never infer identity for unmatched rows. */
         fun decode(raw: String, expectedQuery: String): MediariumGroupedCatalog {
             val coverage = json.decodeFromString<MediariumSearchCoverage>(raw)
             val envelope = json.decodeFromString<GroupedCatalogEnvelope>(raw)
@@ -52,6 +61,13 @@ internal data class MediariumGroupedCatalog(
             require(envelope.groups.sumOf { it.releaseCount.toLong() } == coverage.returnedCount?.toLong()) {
                 "Catalogue group count mismatch"
             }
+            require(envelope.groups.all { group ->
+                (group.posterPath == null || GROUPED_POSTER_PATH.matches(group.posterPath)) &&
+                    (group.overview == null || group.overview.length <= 4000) &&
+                    group.sourceCounts.size <= 16 &&
+                    group.sourceCounts.all { (name, count) -> name.isNotBlank() && name.length <= 80 && count in 1..500 } &&
+                    (group.sourceCounts.isEmpty() || group.sourceCounts.values.sum() == group.releaseCount)
+            }) { "Invalid catalogue artwork or source counts" }
             val titles = envelope.groups.filter { it.match == "exactTitleYear" }
             val unknown = envelope.groups.filter { it.match == "unresolved" }
             require(titles.size + unknown.size == envelope.groups.size) { "Unknown match type" }
