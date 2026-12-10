@@ -136,6 +136,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
         run("search") {
             selected = null
             showActivity = false
+            groupedSnapshot = null
             groupedSnapshot = api.groupedCatalog(submittedQuery)
         }
     }
@@ -265,7 +266,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
                 // The grouped API returns only verified movie/series identities here.
                 // Preserve the exact typed TMDB ID when opening the detail screen.
                 group.tmdbId?.takeIf { it > 0 }?.let { tmdbId ->
-                    selected = MediariumTitle(
+                    val candidate = MediariumTitle(
                         kind = group.kind,
                         tmdbId = tmdbId,
                         title = group.title,
@@ -273,6 +274,14 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
                         posterUrl = group.posterUrl(),
                         overview = group.overview,
                     )
+                    run("details") {
+                        // Grouped availability does not carry library state.
+                        // Check the typed identity before offering download actions.
+                        val tracked = api.library().firstOrNull {
+                            it.kind == candidate.kind && it.tmdbId == candidate.tmdbId
+                        }
+                        selected = tracked?.asTitle()?.withPreviousArtwork(candidate) ?: candidate
+                    }
                 }
             }
         } else if (selected == null && visibleTitles.isNotEmpty()) {
