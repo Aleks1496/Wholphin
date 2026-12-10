@@ -378,6 +378,8 @@ class BasicUiTests {
               {"kind":"unknown","title":"Unidentified example","match":"unresolved","releaseCount":1}]}""",
             "Example",
         )
+        Assert.assertEquals("verifiedProductionYearAlias", snapshot.titles[1].match)
+        Assert.assertEquals("tv", snapshot.titles[2].kind)
         val catalog = mockk<MediariumApi>()
         coEvery { catalog.poster(any()) } returns null
         composeTestRule.setContent {
@@ -389,11 +391,9 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Записей без точного соответствия: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Полнота поисковой выдачи не подтверждена").assertIsDisplayed()
         composeTestRule.onNodeWithText("Example film").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Example show").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Саботаж").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Саботаж").assertIsDisplayed()
         composeTestRule.onNodeWithText("Фильм · 2020").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Сериал · 2020").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Фильм · 2014").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Фильм · 2014").assertIsDisplayed()
         composeTestRule.onNodeWithText("Раздач: 2").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Источники: NoNaMe Club: 1 · RuTor: 1").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("A short example synopsis").performScrollTo().assertIsDisplayed()
