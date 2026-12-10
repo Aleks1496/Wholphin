@@ -305,6 +305,10 @@ class BasicUiTests {
             }
         }
         composeTestRule.onNodeWithText("Загрузки").assertIsFocused()
+        composeTestRule.onNodeWithText("Проверка каталога").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.onNodeWithText("Введите название фильма или сериала.").assertIsDisplayed()
+        coVerify(exactly = 0) { catalog.groupedCatalog(any()) }
+        coVerify(exactly = 0) { catalog.search(any()) }
         composeTestRule.onNodeWithTag("home_catalog_query").performTextInput("Open example")
         composeTestRule.onNodeWithText("Проверка каталога").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.waitForIdle()
