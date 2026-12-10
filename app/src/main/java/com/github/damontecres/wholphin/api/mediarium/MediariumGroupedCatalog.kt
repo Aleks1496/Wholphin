@@ -68,7 +68,7 @@ internal data class MediariumGroupedCatalog(
                     group.sourceCounts.all { (name, count) -> name.isNotBlank() && name.length <= 80 && count in 1..500 } &&
                     (group.sourceCounts.isEmpty() || group.sourceCounts.values.sum() == group.releaseCount)
             }) { "Invalid catalogue artwork or source counts" }
-            val titles = envelope.groups.filter { it.match == "exactTitleYear" }
+            val titles = envelope.groups.filter { it.match in setOf("exactTitleYear", "verifiedProductionYearAlias") }
             val unknown = envelope.groups.filter { it.match == "unresolved" }
             require(titles.size + unknown.size == envelope.groups.size) { "Unknown match type" }
             require(titles.all {
