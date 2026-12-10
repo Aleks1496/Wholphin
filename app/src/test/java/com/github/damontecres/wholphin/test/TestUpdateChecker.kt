@@ -34,6 +34,19 @@ class TestUpdateChecker {
     }
 
     @Test
+    fun `Home-media LAN mirror maps only canonical release assets`() {
+        val base = HomeMediaUpdater.BASE + "v0.1.62/"
+        val lan = HomeMediaUpdater.LAN_BASE + "download/v0.1.62/"
+        Assert.assertEquals(HomeMediaUpdater.LAN_BASE + "latest/update-manifest.json", HomeMediaUpdater.localUrl(HomeMediaUpdater.LATEST_MANIFEST_URL))
+        for (name in listOf("Wholphin-debug.apk", "update-manifest.json", "Wholphin-from-60-to-62.hmdiff")) {
+            Assert.assertEquals(lan + name, HomeMediaUpdater.localUrl(base + name))
+        }
+        for (url in listOf(base + "../secret", base + "Wholphin-debug.apk?x=1", "https://example.org/Wholphin-debug.apk", base + "other.apk")) {
+            Assert.assertNull(HomeMediaUpdater.localUrl(url))
+        }
+    }
+
+    @Test
     fun `Home-media release selects canonical asset even in release mode`() {
         val assets = Json.parseToJsonElement("""[{"name":"Wholphin-debug.apk","browser_download_url":"https://github.com/Aleks1496/Wholphin/releases/download/v0.1.31/Wholphin-debug.apk"},{"name":"Wholphin-release.apk","browser_download_url":"https://github.com/Aleks1496/Wholphin/releases/download/v0.1.31/Wholphin-release.apk"}]""").jsonArray
         Assert.assertEquals("https://github.com/Aleks1496/Wholphin/releases/download/v0.1.31/Wholphin-debug.apk", getDownloadUrl(assets, false, listOf("arm64-v8a"), homeMedia = true))
