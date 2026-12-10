@@ -153,16 +153,10 @@ class MediariumApiTest {
     }
 
     @Test
-    fun metadataCatalogSearchDoesNotClaimFileAvailability() {
-        assertEquals(listOf("В каталоге метаданных ничего не найдено", "Наличие файлов не проверено"), metadataCatalogSearchLines(0))
-        assertEquals(listOf("Найдено в каталоге: 12", "Наличие файлов не проверено"), metadataCatalogSearchLines(12))
-    }
-
-    @Test
     fun preservesBasePathAndEncodesQueryWithoutExposingKey() {
         val api = MediariumApi("http://localhost:8264/media/", "sample-key")
-        val request = api.request("discover", "search", query = "Ёлки & Co")
-        assertEquals("/media/api/discover/search", request.url.encodedPath)
+        val request = api.request("home-media", "availability", query = "Ёлки & Co")
+        assertEquals("/media/api/home-media/availability", request.url.encodedPath)
         assertEquals("Ёлки & Co", request.url.queryParameter("q"))
         assertEquals("sample-key", request.header("X-Api-Key"))
         assertFalse(request.url.toString().contains("sample-key"))
@@ -262,7 +256,6 @@ class MediariumApiTest {
             val body = when (request.url.encodedPath) {
                 "/api/version" -> """{"version":"4.1.4"}"""
                 "/api/auth/me" -> """{"id":2,"username":"family","role":"member","extra":true}"""
-                "/api/discover/search" -> """[{"kind":"movie","tmdbId":1,"title":"Test","year":2024,"inLibrary":false}]"""
                 "/api/requests" -> """{"requests":null,"pending":0}"""
                 "/api/queue" -> """[{"id":1,"title":"Test","status":"importing","progressPct":100.0}]"""
                 else -> error("Unexpected path")
@@ -273,7 +266,6 @@ class MediariumApiTest {
         val api = MediariumApi("http://localhost:8264", "test", transport)
         assertEquals("4.1.4", api.version().version)
         assertEquals("member", api.me().role)
-        assertEquals(1, api.search("test").single().tmdbId)
         assertTrue(api.requests().requests.orEmpty().isEmpty())
         val queued = api.queue().single()
         assertEquals(100, queued.displayPercent)
