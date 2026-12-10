@@ -368,11 +368,12 @@ class BasicUiTests {
     fun groupedCatalogSummaryShowsTypedTitlesAndUnknownCoverage() {
         val snapshot = MediariumGroupedCatalog.decode(
             """{"query":"Example","returnedCount":4,"eligibleCount":4,"omittedCount":0,"truncated":false,
-              "resolvedGroups":2,"unresolvedReleases":1,"groups":[
+              "resolvedGroups":3,"unresolvedReleases":1,"groups":[
               {"kind":"movie","tmdbId":42,"title":"Example film","year":2020,"match":"exactTitleYear","releaseCount":2,
                "posterPath":"/api/img/tmdb/w342/example.jpg","overview":"A short example synopsis",
                "sourceCounts":{"NoNaMe Club":1,"RuTor":1}},
               {"kind":"tv","tmdbId":42,"title":"Example show","year":2020,"match":"exactTitleYear","releaseCount":1},
+              {"kind":"movie","tmdbId":144336,"title":"Саботаж","year":2014,"match":"verifiedProductionYearAlias","releaseCount":1},
               {"kind":"unknown","title":"Unidentified example","match":"unresolved","releaseCount":1}]}""",
             "Example",
         )
@@ -383,13 +384,15 @@ class BasicUiTests {
                 HomeMediaGroupedCatalogSummary(snapshot, catalog, Modifier.fillMaxSize().padding(24.dp))
             }
         }
-        composeTestRule.onNodeWithText("Определено произведений: 2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Определено произведений: 3").assertIsDisplayed()
         composeTestRule.onNodeWithText("Записей без точного соответствия: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Полнота поисковой выдачи не подтверждена").assertIsDisplayed()
         composeTestRule.onNodeWithText("Example film").assertIsDisplayed()
         composeTestRule.onNodeWithText("Example show").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Саботаж").assertIsDisplayed()
         composeTestRule.onNodeWithText("Фильм · 2020").assertIsDisplayed()
         composeTestRule.onNodeWithText("Сериал · 2020").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Фильм · 2014").assertIsDisplayed()
         composeTestRule.onNodeWithText("Раздач: 2").assertIsDisplayed()
         composeTestRule.onNodeWithText("Источники: NoNaMe Club: 1 · RuTor: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("A short example synopsis").assertIsDisplayed()
