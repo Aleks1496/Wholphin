@@ -1,5 +1,7 @@
 package com.github.damontecres.wholphin.ui
 
+import com.github.damontecres.wholphin.BuildConfig
+
 import android.app.Application
 import android.content.pm.ActivityInfo
 import androidx.compose.foundation.layout.fillMaxSize
@@ -311,6 +313,7 @@ class BasicUiTests {
             composeTestRule.onAllNodesWithText("Open example film").fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.onNodeWithText("Определено произведений: 1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Раздач: 2").assertIsDisplayed()
         composeTestRule.onNodeWithText("Записей без точного соответствия: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Не показано из-за лимита: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Полнота поисковой выдачи не подтверждена").assertIsDisplayed()
@@ -418,7 +421,7 @@ class BasicUiTests {
         coEvery { catalog.library() } returns emptyList()
         composeTestRule.setContent {
             WholphinTheme {
-                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp))
+                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp), groupedCatalogEnabled = false)
             }
         }
         composeTestRule.onNodeWithText("Загрузки").assertIsDisplayed().assertIsEnabled().assertIsFocused()
@@ -426,6 +429,27 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Проверка каталога").assertDoesNotExist()
         coVerify(exactly = 0) { catalog.groupedCatalog(any()) }
         coVerify(atLeast = 1) { catalog.library() }
+        coVerify(exactly = 0) { catalog.search(any()) }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land")
+    fun catalogueBuildFlagControlsPreviewButtonWithoutAutomaticSearch() {
+        val catalog = mockk<MediariumApi>()
+        coEvery { catalog.library() } returns emptyList()
+        composeTestRule.setContent {
+            WholphinTheme {
+                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp))
+            }
+        }
+        composeTestRule.onNodeWithText("Загрузки").assertIsDisplayed().assertIsFocused()
+        composeTestRule.onNodeWithText("Найти").assertIsDisplayed()
+        if (BuildConfig.HOME_MEDIA_GROUPED_CATALOG_PREVIEW) {
+            composeTestRule.onNodeWithText("Проверка каталога").assertIsDisplayed()
+        } else {
+            composeTestRule.onNodeWithText("Проверка каталога").assertDoesNotExist()
+        }
+        coVerify(exactly = 0) { catalog.groupedCatalog(any()) }
         coVerify(exactly = 0) { catalog.search(any()) }
     }
 
