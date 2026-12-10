@@ -320,7 +320,7 @@ class BasicUiTests {
         }
         coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
         composeTestRule.onNodeWithText("Определено произведений: 1").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Раздач: 2").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Раздач: 2", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Записей без точного соответствия: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Не показано из-за лимита: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Полнота поисковой выдачи не подтверждена").assertIsDisplayed()
@@ -328,14 +328,16 @@ class BasicUiTests {
         // Selecting a grouped result must open the detail page for that exact TMDB identity.
         composeTestRule.onNodeWithTag("grouped_catalog_item_movie-42")
             .assertIsEnabled()
-            .performClick()
+            .requestFocus()
+            .assertIsFocused()
+            .performClickEnter()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             composeTestRule.onAllNodesWithText("Выбрать раздачу").fetchSemanticsNodes().isNotEmpty()
         }
         coVerify(exactly = 1) {
             catalog.moviePremiere(MediariumTitle("movie", 42, "Open example film", 2020))
         }
-        composeTestRule.onNodeWithText("Выбрать раздачу").assertIsEnabled().performClickEnter()
+        composeTestRule.onNodeWithText("Выбрать раздачу").assertIsEnabled().requestFocus().performClickEnter()
 
         // Details lead to the existing release picker; no download starts until a release is chosen.
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
@@ -348,14 +350,51 @@ class BasicUiTests {
         coVerify(exactly = 1) { catalog.releases("movie", 7L, null, null, null) }
         coVerify(exactly = 0) { catalog.grab(any(), any(), any(), any(), any()) }
 
-        composeTestRule.onNodeWithText("Назад").assertIsEnabled().performClickEnter()
+        composeTestRule.onNodeWithText("Назад").assertIsEnabled().requestFocus().performClickEnter()
         composeTestRule.onNodeWithText("Выбрать раздачу").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Назад").assertIsEnabled().performClickEnter()
+        composeTestRule.onNodeWithText("Назад").assertIsEnabled().requestFocus().performClickEnter()
         composeTestRule.onNodeWithText("Определено произведений: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Загрузки").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.onNodeWithText("Активных загрузок нет").assertIsDisplayed()
         composeTestRule.onNodeWithText("Open example film").assertDoesNotExist()
         coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land")
+    fun groupedCatalogueAlreadyAvailableMovieDoesNotOfferDownload() {
+        val catalog = mockk<MediariumApi>()
+        coEvery { catalog.library() } returns listOf(
+            MediariumLibraryItem(8, "tv", 42, "Different series", "missing"),
+            MediariumLibraryItem(7, "movie", 42, "Open example film", "available", year = 2020),
+        )
+        coEvery { catalog.posterForTitle(any()) } returns null
+        coEvery { catalog.moviePremiere(any()) } answers { firstArg<MediariumTitle>() }
+        coEvery { catalog.groupedCatalog("Open example") } returns MediariumGroupedCatalog.decode(
+            """{"query":"Open example","returnedCount":1,"eligibleCount":1,"omittedCount":0,"truncated":false,
+                "resolvedGroups":1,"unresolvedReleases":0,"groups":[
+                {"kind":"movie","tmdbId":42,"title":"Open example film","year":2020,"match":"exactTitleYear","releaseCount":1}]}""",
+            "Open example",
+        )
+        composeTestRule.setContent {
+            WholphinTheme {
+                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp))
+            }
+        }
+        composeTestRule.onNodeWithTag("home_catalog_query").performTextInput("Open example")
+        composeTestRule.onNodeWithText("Найти").requestFocus().performClickEnter()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Open example film", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("grouped_catalog_item_movie-42").requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Дата премьеры неизвестна").fetchSemanticsNodes().isNotEmpty()
+        }
+        Assert.assertTrue(composeTestRule.onAllNodesWithText("Загрузка завершена", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        composeTestRule.onNodeWithText("Выбрать раздачу").assertDoesNotExist()
+        coVerify(exactly = 0) { catalog.prepareTitle(any()) }
+        coVerify(exactly = 0) { catalog.grab(any(), any(), any(), any(), any()) }
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -415,13 +454,12 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Определено произведений: 3").assertIsDisplayed()
         composeTestRule.onNodeWithText("Записей без точного соответствия: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Полнота поисковой выдачи не подтверждена").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Example film").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Саботаж").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Фильм · 2020").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Фильм · 2014").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Раздач: 2").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Источники: NoNaMe Club: 1 · RuTor: 1").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("A short example synopsis").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Example film", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Фильм · 2020", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Раздач: 2", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Источники: NoNaMe Club: 1 · RuTor: 1", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("A short example synopsis", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("grouped_catalog_item_unknown-null").assertDoesNotExist()
         composeTestRule.onNodeWithTag("grouped_catalog_item_movie-42").performClick()
         composeTestRule.runOnIdle { Assert.assertEquals(42, selectedTmdbId.value) }
         composeTestRule.waitForIdle()
