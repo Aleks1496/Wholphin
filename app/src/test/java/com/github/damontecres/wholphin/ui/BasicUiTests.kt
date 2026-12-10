@@ -367,16 +367,20 @@ class BasicUiTests {
     @Config(qualifiers = "w960dp-h540dp-land")
     fun groupedCatalogSummaryShowsTypedTitlesAndUnknownCoverage() {
         val snapshot = MediariumGroupedCatalog.decode(
-            """{"query":"Example","returnedCount":3,"eligibleCount":3,"omittedCount":0,"truncated":false,
+            """{"query":"Example","returnedCount":4,"eligibleCount":4,"omittedCount":0,"truncated":false,
               "resolvedGroups":2,"unresolvedReleases":1,"groups":[
-              {"kind":"movie","tmdbId":42,"title":"Example film","year":2020,"match":"exactTitleYear","releaseCount":1},
+              {"kind":"movie","tmdbId":42,"title":"Example film","year":2020,"match":"exactTitleYear","releaseCount":2,
+               "posterPath":"/api/img/tmdb/w342/example.jpg","overview":"A short example synopsis",
+               "sourceCounts":{"NoNaMe Club":1,"RuTor":1}},
               {"kind":"tv","tmdbId":42,"title":"Example show","year":2020,"match":"exactTitleYear","releaseCount":1},
               {"kind":"unknown","title":"Unidentified example","match":"unresolved","releaseCount":1}]}""",
             "Example",
         )
+        val catalog = mockk<MediariumApi>()
+        coEvery { catalog.poster(any()) } returns null
         composeTestRule.setContent {
             WholphinTheme {
-                HomeMediaGroupedCatalogSummary(snapshot, Modifier.fillMaxSize().padding(24.dp))
+                HomeMediaGroupedCatalogSummary(snapshot, catalog, Modifier.fillMaxSize().padding(24.dp))
             }
         }
         composeTestRule.onNodeWithText("Определено произведений: 2").assertIsDisplayed()
@@ -386,6 +390,11 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Example show").assertIsDisplayed()
         composeTestRule.onNodeWithText("Фильм · 2020").assertIsDisplayed()
         composeTestRule.onNodeWithText("Сериал · 2020").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Раздач: 2").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Источники: NoNaMe Club: 1 · RuTor: 1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("A short example synopsis").assertIsDisplayed()
+        composeTestRule.waitForIdle()
+        coVerify(exactly = 1) { catalog.poster("https://image.tmdb.org/t/p/w342/example.jpg") }
         composeTestRule.onNodeWithText("Скачать").assertDoesNotExist()
     }
 
