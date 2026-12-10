@@ -333,7 +333,7 @@ class BasicUiTests {
             composeTestRule.onAllNodesWithText("Выбрать раздачу").fetchSemanticsNodes().isNotEmpty()
         }
         coVerify(exactly = 1) {
-            catalog.moviePremiere(match { it.kind == "movie" && it.tmdbId == 42 })
+            catalog.moviePremiere(MediariumTitle("movie", 42, "Open example film", 2020))
         }
         composeTestRule.onNodeWithText("Выбрать раздачу").assertIsEnabled().performClickEnter()
 
@@ -343,7 +343,7 @@ class BasicUiTests {
         }
         composeTestRule.onNodeWithText("Подходящих раздач не найдено.").assertIsDisplayed()
         coVerify(exactly = 1) {
-            catalog.prepareTitle(match { it.kind == "movie" && it.tmdbId == 42 })
+            catalog.prepareTitle(MediariumTitle("movie", 42, "Open example film", 2020))
         }
         coVerify(exactly = 1) { catalog.releases("movie", 7L, null, null, null) }
         coVerify(exactly = 0) { catalog.grab(any(), any(), any(), any(), any()) }
