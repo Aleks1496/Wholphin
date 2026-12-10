@@ -15,6 +15,7 @@ import timber.log.Timber
 import com.github.damontecres.wholphin.util.HomeMediaDiagnostics
 import com.github.damontecres.wholphin.util.HomeMediaDiagnosticJournal.Event
 import com.github.damontecres.wholphin.util.HomeMediaDiagnosticJournal.Outcome
+import com.github.damontecres.wholphin.util.HomeMediaDiagnosticJournal.Method
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import java.io.IOException
@@ -61,13 +62,14 @@ class MediariumApi(
                 path.firstOrNull() in setOf("movies", "series") -> Event.LIBRARY
                 else -> Event.OTHER
             }
+            val method = Method.entries.firstOrNull { it.name == request.method } ?: Method.OTHER
             val started = System.nanoTime()
             try {
                 chain.proceed(request).also {
-                    HomeMediaDiagnostics.record(event, Outcome.HTTP, (System.nanoTime() - started) / 1_000_000, it.code)
+                    HomeMediaDiagnostics.record(event, Outcome.HTTP, (System.nanoTime() - started) / 1_000_000, it.code, method = method, bytes = it.body?.contentLength() ?: -1)
                 }
             } catch (e: IOException) {
-                HomeMediaDiagnostics.record(event, Outcome.TRANSPORT, (System.nanoTime() - started) / 1_000_000)
+                HomeMediaDiagnostics.record(event, Outcome.TRANSPORT, (System.nanoTime() - started) / 1_000_000, method = method, error = e)
                 throw e
             }
         }
@@ -193,7 +195,10 @@ class MediariumApi(
     suspend fun me(): MediariumUser = execute(request("auth", "me"))
     suspend fun search(query: String): List<MediariumTitle> {
         require(query.isNotBlank())
-        return execute<List<MediariumTitle>?>(request("discover", "search", query = query.trim())).orEmpty()
+        val started = System.nanoTime()
+        return execute<List<MediariumTitle>?>(request("discover", "search", query = query.trim())).orEmpty().also {
+            HomeMediaDiagnostics.record(Event.SEARCH, Outcome.COMPLETE, (System.nanoTime() - started) / 1_000_000, count = it.size)
+        }
     }
 
     /** Read-only catalogue metadata. Use a single bounded request, without
@@ -240,7 +245,7 @@ class MediariumApi(
                         }
                     }
                     if (result.isFailure && result.exceptionOrNull() !is MediariumHttpException) {
-                        HomeMediaDiagnostics.record(Event.GROUPED_RESULT, Outcome.DECODE_ERROR, (System.nanoTime() - started) / 1_000_000)
+                        HomeMediaDiagnostics.record(Event.GROUPED_RESULT, Outcome.DECODE_ERROR, (System.nanoTime() - started) / 1_000_000, error = result.exceptionOrNull())
                     }
                     continuation.resumeWith(result)
                 }
