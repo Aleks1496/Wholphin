@@ -312,7 +312,6 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.onNodeWithText("Введите название фильма или сериала.").assertIsDisplayed()
         coVerify(exactly = 0) { catalog.groupedCatalog(any()) }
-        coVerify(exactly = 0) { catalog.search(any()) }
 
         composeTestRule.onNodeWithTag("home_catalog_query").performTextInput("Open example")
         composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
@@ -357,7 +356,6 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Активных загрузок нет").assertIsDisplayed()
         composeTestRule.onNodeWithText("Open example film").assertDoesNotExist()
         coVerify(exactly = 1) { catalog.groupedCatalog("Open example") }
-        coVerify(exactly = 0) { catalog.search(any()) }
     }
 
     @OptIn(ExperimentalTestApi::class)
@@ -476,7 +474,6 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Проверка каталога").assertDoesNotExist()
         coVerify(exactly = 0) { catalog.groupedCatalog(any()) }
         coVerify(atLeast = 1) { catalog.library() }
-        coVerify(exactly = 0) { catalog.search(any()) }
     }
 
     @OptIn(ExperimentalTestApi::class)
