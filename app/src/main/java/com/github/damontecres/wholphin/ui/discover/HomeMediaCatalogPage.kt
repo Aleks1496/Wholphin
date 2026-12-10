@@ -46,7 +46,6 @@ import androidx.tv.material3.Card
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
-import com.github.damontecres.wholphin.api.mediarium.MediariumCatalogGroup
 import com.github.damontecres.wholphin.api.mediarium.MediariumGroupedCatalog
 import com.github.damontecres.wholphin.api.mediarium.MediariumHttpException
 import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
@@ -143,7 +142,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
 
     suspend fun refreshActivity() {
         // Keep catalogue artwork when the library/queue refresh has sparse metadata.
-        val known = (results + activity + listOfNotNull(selected, picking))
+        val known = (activity + listOfNotNull(selected, picking))
             .groupBy { it.kind to it.tmdbId }
             .mapValues { (_, entries) -> entries.reduce { old, newer -> newer.withPreviousArtwork(old) } }
         val tracked = api.library().map {
@@ -155,9 +154,6 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
             tracked.firstOrNull { it.kind == old.kind && it.tmdbId == old.tmdbId }?.let { updated ->
                 selected = updated
             }
-        }
-        results = results.map { old ->
-            tracked.firstOrNull { it.kind == old.kind && it.tmdbId == old.tmdbId } ?: old
         }
     }
 
