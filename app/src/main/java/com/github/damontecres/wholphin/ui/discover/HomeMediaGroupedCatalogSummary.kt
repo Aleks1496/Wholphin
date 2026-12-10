@@ -21,9 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.tv.material3.Card
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
@@ -39,6 +41,7 @@ internal fun HomeMediaGroupedCatalogSummary(
     snapshot: MediariumGroupedCatalog,
     api: MediariumApi,
     modifier: Modifier = Modifier,
+    onSelect: (MediariumCatalogGroup) -> Unit = {},
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Результаты каталога", style = MaterialTheme.typography.titleLarge)
@@ -47,34 +50,44 @@ internal fun HomeMediaGroupedCatalogSummary(
         }
         LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth()) {
             items(snapshot.titles, key = { "${it.kind}-${it.tmdbId}" }) { title ->
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                // TV Card supplies both D-pad focus and a real click action.
+                // Keep the entire row as one target so the poster and metadata
+                // always open the same typed TMDB title.
+                Card(
+                    onClick = { onSelect(title) },
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .testTag("grouped_catalog_item_${title.kind}-${title.tmdbId}"),
                 ) {
-                    GroupedCatalogPoster(api, title)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(title.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(
-                                "${if (title.kind == "movie") "Фильм" else "Сериал"} · ${title.year}",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            Text("Раздач: ${title.releaseCount}", style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (title.sourceCounts.isNotEmpty()) {
-                            val sources = title.sourceCounts.toSortedMap().entries.joinToString(" · ") {
-                                "${it.key}: ${it.value}"
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        GroupedCatalogPoster(api, title)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(title.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(
+                                    "${if (title.kind == "movie") "Фильм" else "Сериал"} · ${title.year}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                                Text("Раздач: ${title.releaseCount}", style = MaterialTheme.typography.bodySmall)
                             }
-                            Text(
-                                "Источники: $sources",
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        title.overview?.takeIf { it.isNotBlank() }?.let {
-                            Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (title.sourceCounts.isNotEmpty()) {
+                                val sources = title.sourceCounts.toSortedMap().entries.joinToString(" · ") {
+                                    "${it.key}: ${it.value}"
+                                }
+                                Text(
+                                    "Источники: $sources",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            title.overview?.takeIf { it.isNotBlank() }?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }
