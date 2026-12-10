@@ -18,15 +18,28 @@ internal class HomeMediaDiagnosticJournal(
     }
 
     enum class Outcome { HTTP, TRANSPORT, DECODE_ERROR, COMPLETE, CANCELLED }
+    enum class Method { GET, POST, PUT, PATCH, DELETE, OTHER, NONE }
+
+    // Exception messages can contain credentials or server response content.
+    // Preserve exception types and application stack frames, not messages.
+    private fun failureDetails(error: Throwable?): String {
+        if (error == null) return ""
+        return generateSequence(error) { it.cause }.take(4).joinToString(";", prefix = " error=") { cause ->
+            val type = cause.javaClass.name.take(180)
+            val frames = cause.stackTrace.filter { it.className.startsWith("com.github.damontecres.wholphin.") }.take(8)
+                .joinToString(",") { "${it.className}.${it.methodName}:${it.lineNumber}" }
+            "$type[$frames]"
+        }
+    }
 
     @Synchronized
-    fun record(event: Event, outcome: Outcome, durationMs: Long, status: Int = 0, count: Int = 0, unresolved: Int = 0) {
+    fun record(event: Event, outcome: Outcome, durationMs: Long, status: Int = 0, count: Int = 0, unresolved: Int = 0, method: Method = Method.NONE, bytes: Long = -1, error: Throwable? = null) {
         val now = clock()
         val hour = now / HOUR
         if (!directory.exists() && !directory.mkdirs()) return
         val slot = File(directory, "hour-${hour % 48}.log")
-        if (slot.exists() && slot.lastModified() / HOUR != hour) slot.delete()
-        val line = "$now ${event.name} ${outcome.name} durationMs=${durationMs.coerceAtLeast(0)} status=${status.coerceIn(0, 599)} count=${count.coerceAtLeast(0)} unresolved=${unresolved.coerceAtLeast(0)}\n"
+        if (slot.exists() && slot.lastModified() / HOUR != hour && !slot.delete()) return
+        val line = "$now ${event.name} ${outcome.name} durationMs=${durationMs.coerceAtLeast(0)} status=${status.coerceIn(0, 599)} count=${count.coerceAtLeast(0)} unresolved=${unresolved.coerceAtLeast(0)} method=${method.name} bytes=${bytes.coerceAtLeast(-1)}${failureDetails(error)}\n"
         if (slot.length() + line.length > slotLimit) return
         slot.appendText(line, Charsets.UTF_8)
         slot.setLastModified(now)
@@ -75,10 +88,13 @@ internal object HomeMediaDiagnostics {
         status: Int = 0,
         count: Int = 0,
         unresolved: Int = 0,
+        method: HomeMediaDiagnosticJournal.Method = HomeMediaDiagnosticJournal.Method.NONE,
+        bytes: Long = -1,
+        error: Throwable? = null,
     ) {
         if (!DebugLogTree.INSTANCE.enabled) return
         // Instrumentation must never break the application or its HTTP calls.
-        runCatching { journal?.record(event, outcome, durationMs, status, count, unresolved) }
+        runCatching { journal?.record(event, outcome, durationMs, status, count, unresolved, method, bytes, error) }
     }
 
     fun snapshot(): String = journal?.snapshot().orEmpty()
