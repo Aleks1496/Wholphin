@@ -53,7 +53,6 @@ class MediariumApi(
             val event = when {
                 path.firstOrNull() == "auth" -> Event.AUTH
                 path.take(2) == listOf("home-media", "availability") -> Event.GROUPED_SEARCH
-                path.take(2) == listOf("discover", "search") -> Event.SEARCH
                 path.lastOrNull() == "search" -> Event.RELEASES
                 path.firstOrNull() == "img" -> Event.ARTWORK
                 path.firstOrNull() == "tmdb" -> Event.METADATA
@@ -193,14 +192,6 @@ class MediariumApi(
 
     suspend fun version(): MediariumVersion = execute(request("version", authenticated = false))
     suspend fun me(): MediariumUser = execute(request("auth", "me"))
-    suspend fun search(query: String): List<MediariumTitle> {
-        require(query.isNotBlank())
-        val started = System.nanoTime()
-        return execute<List<MediariumTitle>?>(request("discover", "search", query = query.trim())).orEmpty().also {
-            HomeMediaDiagnostics.record(Event.SEARCH, Outcome.COMPLETE, (System.nanoTime() - started) / 1_000_000, count = it.size)
-        }
-    }
-
     /** Read-only catalogue metadata. Use a single bounded request, without
      * retrying a long-running search or retaining file references. */
     internal suspend fun groupedCatalog(query: String): MediariumGroupedCatalog {
@@ -468,14 +459,6 @@ data class MediariumSearchCoverage(
         }
         add("Полнота поисковой выдачи не подтверждена")
     }
-}
-
-internal fun metadataCatalogSearchLines(count: Int): List<String> {
-    require(count >= 0)
-    return listOf(
-        if (count == 0) "В каталоге метаданных ничего не найдено" else "Найдено в каталоге: $count",
-        "Наличие файлов не проверено",
-    )
 }
 
 @Serializable
