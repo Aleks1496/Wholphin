@@ -9,6 +9,8 @@ import com.github.damontecres.wholphin.ui.detail.DebugViewModel.Companion.getLog
 import com.github.damontecres.wholphin.ui.launchIO
 import com.github.damontecres.wholphin.ui.showToast
 import com.github.damontecres.wholphin.util.ExceptionHandler
+import com.github.damontecres.wholphin.util.DebugLogTree
+import com.github.damontecres.wholphin.util.HomeMediaDiagnostics
 import com.google.protobuf.MessageLiteOrBuilder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -102,6 +104,13 @@ class ServerReportService
         }
 
         suspend fun sendAppLogs() {
+            if (DebugLogTree.INSTANCE.enabled) {
+                val header = "Send App Logs - Home-media structured diagnostics\nversion=${BuildConfig.VERSION_NAME}\napiLevel=${Build.VERSION.SDK_INT}"
+                val journal = HomeMediaDiagnostics.snapshot()
+                val response by api.systemApi.logFile(header + "\n\n" + journal)
+                showToast(context, "Sent! Filename=${response.fileName}")
+                return
+            }
             val logcat = getLogCatLines().joinToString("\n") { it.text }
             val header = buildLogHeader("Send App Logs")
             Timber.w(header)
