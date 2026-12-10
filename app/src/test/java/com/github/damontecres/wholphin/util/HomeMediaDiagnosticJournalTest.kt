@@ -22,6 +22,22 @@ class HomeMediaDiagnosticJournalTest {
     }
 
     @Test
+    fun errorsRetainTypesAndFramesButNotMessagesOrCredentials() {
+        val dir = folder.newFolder()
+        val now = 1_800_000_000_000L
+        val journal = HomeMediaDiagnosticJournal(dir, { now })
+        val error = java.io.IOException("Authorization: Bearer synthetic-secret", IllegalStateException("password=hidden-value"))
+        journal.record(Event.AUTH, Outcome.TRANSPORT, 12, method = HomeMediaDiagnosticJournal.Method.GET, bytes = 1024, error = error)
+        val report = journal.snapshot()
+        assertTrue(report.contains("method=GET bytes=1024"))
+        assertTrue(report.contains("java.io.IOException"))
+        assertTrue(report.contains("java.lang.IllegalStateException"))
+        assertFalse(report.contains("synthetic-secret"))
+        assertFalse(report.contains("hidden-value"))
+        assertFalse(report.contains("Authorization"))
+    }
+
+    @Test
     fun expiredSlotsAreRemovedAndSlotSizeIsBounded() {
         val dir = folder.newFolder()
         var now = 1_800_000_000_000L
