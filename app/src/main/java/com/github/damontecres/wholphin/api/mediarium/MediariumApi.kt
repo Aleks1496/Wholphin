@@ -12,6 +12,9 @@ import okhttp3.ConnectionPool
 import okhttp3.Protocol
 import java.net.Proxy
 import timber.log.Timber
+import com.github.damontecres.wholphin.util.HomeMediaDiagnostics
+import com.github.damontecres.wholphin.util.HomeMediaDiagnosticJournal.Event
+import com.github.damontecres.wholphin.util.HomeMediaDiagnosticJournal.Outcome
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Request
 import java.io.IOException
@@ -43,6 +46,31 @@ class MediariumApi(
     }
 
     private val client = httpClient.newBuilder()
+        .addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.pathSegments.dropWhile { it != "api" }.drop(1)
+            val event = when {
+                path.firstOrNull() == "auth" -> Event.AUTH
+                path.take(2) == listOf("home-media", "availability") -> Event.GROUPED_SEARCH
+                path.take(2) == listOf("discover", "search") -> Event.SEARCH
+                path.lastOrNull() == "search" -> Event.RELEASES
+                path.firstOrNull() == "img" -> Event.ARTWORK
+                path.firstOrNull() == "tmdb" -> Event.METADATA
+                path.firstOrNull() == "queue" -> Event.QUEUE
+                path.firstOrNull() == "requests" -> Event.REQUEST
+                path.firstOrNull() in setOf("movies", "series") -> Event.LIBRARY
+                else -> Event.OTHER
+            }
+            val started = System.nanoTime()
+            try {
+                chain.proceed(request).also {
+                    HomeMediaDiagnostics.record(event, Outcome.HTTP, (System.nanoTime() - started) / 1_000_000, it.code)
+                }
+            } catch (e: IOException) {
+                HomeMediaDiagnostics.record(event, Outcome.TRANSPORT, (System.nanoTime() - started) / 1_000_000)
+                throw e
+            }
+        }
         .retryOnConnectionFailure(false)
         .proxy(Proxy.NO_PROXY)
         .protocols(listOf(Protocol.HTTP_1_1))
@@ -180,6 +208,7 @@ class MediariumApi(
             .callTimeout(85, TimeUnit.SECONDS)
             .build()
         val call = searchClient.newCall(req.newBuilder().url(url).build())
+        val started = System.nanoTime()
         return kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : okhttp3.Callback {
@@ -201,8 +230,17 @@ class MediariumApi(
                                 if (count < 0) break
                                 if (buffer.size > limit) throw IOException("Catalogue response too large")
                             }
-                            MediariumGroupedCatalog.decode(buffer.readUtf8(), normalized)
+                            MediariumGroupedCatalog.decode(buffer.readUtf8(), normalized).also { snapshot ->
+                                HomeMediaDiagnostics.record(
+                                    Event.GROUPED_RESULT, Outcome.COMPLETE,
+                                    (System.nanoTime() - started) / 1_000_000,
+                                    count = snapshot.titles.size, unresolved = snapshot.unresolvedCount,
+                                )
+                            }
                         }
+                    }
+                    if (result.isFailure && result.exceptionOrNull() !is MediariumHttpException) {
+                        HomeMediaDiagnostics.record(Event.GROUPED_RESULT, Outcome.DECODE_ERROR, (System.nanoTime() - started) / 1_000_000)
                     }
                     continuation.resumeWith(result)
                 }
