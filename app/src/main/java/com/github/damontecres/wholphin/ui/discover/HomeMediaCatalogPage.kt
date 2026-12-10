@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -47,8 +45,8 @@ import androidx.lifecycle.ViewModel
 import androidx.tv.material3.Card
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import com.github.damontecres.wholphin.BuildConfig
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
+import com.github.damontecres.wholphin.api.mediarium.MediariumCatalogGroup
 import com.github.damontecres.wholphin.api.mediarium.MediariumGroupedCatalog
 import com.github.damontecres.wholphin.api.mediarium.MediariumHttpException
 import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
@@ -56,7 +54,6 @@ import com.github.damontecres.wholphin.api.mediarium.withPreviousArtwork
 import com.github.damontecres.wholphin.api.mediarium.tmdbPosterFilename
 import com.github.damontecres.wholphin.api.mediarium.isUpcomingMovie
 import com.github.damontecres.wholphin.api.mediarium.premiereLabel
-import com.github.damontecres.wholphin.api.mediarium.metadataCatalogSearchLines
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.components.EditTextBox
@@ -79,17 +76,16 @@ class HomeMediaCatalogViewModel @Inject constructor(repository: ServerRepository
 fun HomeMediaCatalogPage(
     api: MediariumApi,
     modifier: Modifier = Modifier,
-    groupedCatalogEnabled: Boolean = BuildConfig.HOME_MEDIA_GROUPED_CATALOG_PREVIEW,
 ) {
     // All remembered state and running effects belong to this API session.
     // Replacing the session disposes the previous search and detail screen.
-    key(api, groupedCatalogEnabled) {
-        HomeMediaCatalogSession(api, modifier, groupedCatalogEnabled)
+    key(api) {
+        HomeMediaCatalogSession(api, modifier)
     }
 }
 
 @Composable
-private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, groupedCatalogEnabled: Boolean) {
+private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
     val query = rememberTextFieldState()
     val scope = rememberCoroutineScope()
     val queryFocus = remember { FocusRequester() }
@@ -97,8 +93,6 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
     val confirmFocus = remember { FocusRequester() }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf(emptyList<MediariumTitle>()) }
-    var catalogSearchCount by remember(api) { mutableStateOf<Int?>(null) }
     var groupedSnapshot by remember { mutableStateOf<MediariumGroupedCatalog?>(null) }
     var activity by remember { mutableStateOf(emptyList<MediariumTitle>()) }
     var showActivity by remember { mutableStateOf(true) }
@@ -130,9 +124,9 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
         }
     }
 
-    // Keep the working catalogue reachable even when the diagnostic preview is enabled.
-    // The preview is read-only and never implicitly falls back to another search.
-    fun searchCatalogue(grouped: Boolean) {
+    // The grouped catalogue is the single supported search path. It returns verified
+    // title identities and availability metadata in one request.
+    fun searchCatalogue() {
         if (busy) return
         val submittedQuery = query.text.toString().trim()
         if (submittedQuery.isEmpty() || submittedQuery.length > 200 || submittedQuery.any { it.code < 32 }) {
@@ -143,15 +137,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
         run("search") {
             selected = null
             showActivity = false
-            results = emptyList()
-            catalogSearchCount = null
-            groupedSnapshot = null
-            if (grouped) {
-                groupedSnapshot = api.groupedCatalog(submittedQuery)
-            } else {
-                results = api.search(submittedQuery).filter { it.tmdbId > 0 && it.kind in setOf("movie", "tv") }.distinctBy { it.kind to it.tmdbId }
-                catalogSearchCount = results.size
-            }
+            groupedSnapshot = api.groupedCatalog(submittedQuery)
         }
     }
 
@@ -230,14 +216,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
         Text("Поиск фильмов и сериалов", style = MaterialTheme.typography.headlineSmall)
         EditTextBox(state = query, modifier = Modifier.focusRequester(queryFocus).testTag("home_catalog_query"), enabled = !busy)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(enabled = !busy, onClick = {
-                searchCatalogue(false)
-            }) { Text("Найти") }
-            if (groupedCatalogEnabled) {
-                Button(enabled = !busy, onClick = {
-                    searchCatalogue(true)
-                }) { Text("Проверка каталога") }
-            }
+            Button(enabled = !busy, onClick = { searchCatalogue() }) { Text("Найти") }
             Button(modifier = Modifier.focusRequester(downloadsFocus), enabled = !busy, onClick = {
                 run("activity") {
                     selected = null
@@ -279,17 +258,27 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
         }
         if (busy) Text("Загрузка…")
         if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
-        if (!showActivity && selected == null && !busy && error.isBlank()) {
-            catalogSearchCount?.let { count ->
-                metadataCatalogSearchLines(count).forEach { line ->
-                    Text(line, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-        val visibleTitles = if (showActivity) activity else results
+        val visibleTitles = if (showActivity) activity else emptyList()
         val grouped = groupedSnapshot
         if (!showActivity && selected == null && !busy && error.isBlank() && grouped != null) {
-            HomeMediaGroupedCatalogSummary(grouped, api, Modifier.weight(1f).fillMaxWidth())
+            HomeMediaGroupedCatalogSummary(
+                grouped,
+                api,
+                Modifier.weight(1f).fillMaxWidth(),
+            ) { group ->
+                // The grouped API returns only verified movie/series identities here.
+                // Preserve the exact typed TMDB ID when opening the detail screen.
+                group.tmdbId?.takeIf { it > 0 }?.let { tmdbId ->
+                    selected = MediariumTitle(
+                        kind = group.kind,
+                        tmdbId = tmdbId,
+                        title = group.title,
+                        year = group.year ?: 0,
+                        posterUrl = group.posterUrl(),
+                        overview = group.overview,
+                    )
+                }
+            }
         } else if (selected == null && visibleTitles.isNotEmpty()) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(124.dp),
