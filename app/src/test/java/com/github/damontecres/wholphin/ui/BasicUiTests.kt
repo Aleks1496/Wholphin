@@ -416,6 +416,8 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Записей без точного соответствия: 1").assertIsDisplayed()
         composeTestRule.onNodeWithText("Полнота поисковой выдачи не подтверждена").assertIsDisplayed()
         composeTestRule.onNodeWithText("Example film").assertIsDisplayed()
+        // Unresolved releases are diagnostics only and must never become selectable titles.
+        composeTestRule.onNodeWithTag("grouped_catalog_item_unknown-null").assertDoesNotExist()
         composeTestRule.onNodeWithText("Саботаж").assertIsDisplayed()
         composeTestRule.onNodeWithText("Фильм · 2020").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("Фильм · 2014").assertIsDisplayed()
