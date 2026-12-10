@@ -170,7 +170,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
         }
     }
 
-    // The discover endpoint provides a year, not the exact release date.
+    // The grouped catalogue provides a year, not the exact release date.
     // Key the result to the selected movie; never reuse another title's date.
     val movieId = selected?.takeIf { it.kind == "movie" }?.tmdbId
     var premiereChecked by remember(movieId) { mutableStateOf(false) }
