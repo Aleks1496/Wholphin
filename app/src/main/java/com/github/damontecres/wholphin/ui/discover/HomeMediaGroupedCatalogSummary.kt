@@ -35,7 +35,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Read-only catalogue preview. It deliberately exposes no file actions. */
+/** Grouped catalogue results. Selecting a verified title opens its detail screen. */
 @Composable
 internal fun HomeMediaGroupedCatalogSummary(
     snapshot: MediariumGroupedCatalog,
