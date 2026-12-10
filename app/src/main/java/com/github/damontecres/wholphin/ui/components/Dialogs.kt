@@ -523,6 +523,7 @@ fun ConfirmDeleteDialog(
     onConfirm: () -> Unit,
     elevation: Dp = 3.dp,
 ) {
+    val cancelFocus = remember { FocusRequester() }
     BasicDialog(
         onDismissRequest = onCancel,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -554,13 +555,24 @@ fun ConfirmDeleteDialog(
             }
 
             item {
+                Text(
+                    text = stringResource(R.string.delete_media_consequence),
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(320.dp),
+                )
+            }
+            item {
+                LaunchedEffect(Unit) {
+                    cancelFocus.requestFocus()
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     modifier = Modifier,
                 ) {
                     Button(
                         onClick = onCancel,
-                        modifier = Modifier.width(72.dp),
+                        modifier = Modifier.width(72.dp).focusRequester(cancelFocus),
                     ) {
                         Text(
                             text = stringResource(R.string.cancel),
