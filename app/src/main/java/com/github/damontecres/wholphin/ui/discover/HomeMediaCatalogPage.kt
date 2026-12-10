@@ -289,7 +289,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
         val visibleTitles = if (showActivity) activity else results
         val grouped = groupedSnapshot
         if (!showActivity && selected == null && !busy && error.isBlank() && grouped != null) {
-            HomeMediaGroupedCatalogSummary(grouped, Modifier.weight(1f).fillMaxWidth())
+            HomeMediaGroupedCatalogSummary(grouped, api, Modifier.weight(1f).fillMaxWidth())
         } else if (selected == null && visibleTitles.isNotEmpty()) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(124.dp),
