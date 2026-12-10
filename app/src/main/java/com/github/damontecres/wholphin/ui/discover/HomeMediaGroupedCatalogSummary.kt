@@ -41,7 +41,7 @@ internal fun HomeMediaGroupedCatalogSummary(
     snapshot: MediariumGroupedCatalog,
     api: MediariumApi,
     modifier: Modifier = Modifier,
-    onSelect: (MediariumCatalogGroup) -> Unit = {},
+    onSelect: (MediariumCatalogGroup) -> Unit,
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Результаты каталога", style = MaterialTheme.typography.titleLarge)
@@ -112,7 +112,7 @@ private fun GroupedCatalogPoster(api: MediariumApi, title: MediariumCatalogGroup
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // Missing artwork never blocks the read-only catalogue.
+            // Missing artwork never blocks catalogue browsing.
         }
     }
     Box(
