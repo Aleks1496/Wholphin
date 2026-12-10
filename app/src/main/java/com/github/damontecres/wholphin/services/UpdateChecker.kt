@@ -164,6 +164,8 @@ class UpdateChecker
                             HomeMediaUpdater.LATEST_MANIFEST_URL,
                         )
                 if (useHomeMediaStaticMetadata) {
+                    // Local manifest first, then the existing quota-free GitHub fallback.
+                    HomeMediaUpdater(context, okHttpClient).latestRelease()?.let { return@withContext it }
                     val metadataRequest =
                         Request
                             .Builder()
