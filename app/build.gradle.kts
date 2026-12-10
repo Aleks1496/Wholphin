@@ -93,6 +93,8 @@ configure<ApplicationExtension> {
         testInstrumentationRunner = "com.github.damontecres.wholphin.test.WholphinTestRunner"
 
         buildConfigField("long", "BUILD_TIME", (previewBuildTime.orNull?.toLong() ?: System.currentTimeMillis()).toString())
+        // Explicit opt-in for a signed catalogue acceptance-test build only.
+        buildConfigField("boolean", "HOME_MEDIA_GROUPED_CATALOG_PREVIEW", (providers.environmentVariable("HOME_MEDIA_GROUPED_CATALOG_PREVIEW").orNull == "1").toString())
     }
 
     signingConfigs {
