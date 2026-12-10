@@ -13,11 +13,12 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 
 /** RFC 5424 message, RFC 5425 octet-counted frame. No arbitrary log messages. */
-internal fun syslogFrame(line: String): ByteArray {
+internal fun syslogFrame(line: String, installation: String = "-"): ByteArray {
+    require(installation == "-" || Regex("[a-f0-9]{32}").matches(installation))
     val safe = line.trimEnd('\n').replace('\r', ' ').replace('\n', ' ')
     val timestamp = safe.substringBefore(' ').toLongOrNull() ?: error("Missing event timestamp")
     val severity = if (" TRANSPORT " in safe || " DECODE_ERROR " in safe) 4 else 6
-    val message = "<${16 * 8 + severity}>1 ${Instant.ofEpochMilli(timestamp)} - Wholphin - HM-DIAG - $safe"
+    val message = "<${16 * 8 + severity}>1 ${Instant.ofEpochMilli(timestamp)} $installation Wholphin - HM-DIAG - $safe"
     val bytes = message.toByteArray(Charsets.UTF_8)
     require(bytes.size <= 16_384)
     return "${bytes.size} ".toByteArray(Charsets.US_ASCII) + bytes
@@ -33,6 +34,7 @@ internal class HomeMediaSyslog(
     certificateDer: ByteArray,
     private val enabled: () -> Boolean,
     private val port: Int = 6514,
+    private val installation: String = "-",
 ) {
     private val factory = SSLContext.getInstance("TLS").apply {
         val cert = CertificateFactory.getInstance("X.509")
@@ -53,7 +55,7 @@ internal class HomeMediaSyslog(
     @Synchronized
     fun offer(line: String) {
         if (!enabled()) return
-        if (!queue.offer(syslogFrame(line))) return // full local journal still available
+        if (!queue.offer(syslogFrame(line, installation))) return // full local journal still available
         if (worker?.isAlive != true) {
             worker = Thread({ sendLoop() }, "home-media-syslog").apply {
                 isDaemon = true
