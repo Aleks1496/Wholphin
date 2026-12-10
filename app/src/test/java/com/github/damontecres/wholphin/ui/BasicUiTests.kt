@@ -367,7 +367,7 @@ class BasicUiTests {
     @Config(qualifiers = "w960dp-h540dp-land")
     fun groupedCatalogSummaryShowsTypedTitlesAndUnknownCoverage() {
         val snapshot = MediariumGroupedCatalog.decode(
-            """{"query":"Example","returnedCount":4,"eligibleCount":4,"omittedCount":0,"truncated":false,
+            """{"query":"Example","returnedCount":5,"eligibleCount":5,"omittedCount":0,"truncated":false,
               "resolvedGroups":3,"unresolvedReleases":1,"groups":[
               {"kind":"movie","tmdbId":42,"title":"Example film","year":2020,"match":"exactTitleYear","releaseCount":2,
                "posterPath":"/api/img/tmdb/w342/example.jpg","overview":"A short example synopsis",
