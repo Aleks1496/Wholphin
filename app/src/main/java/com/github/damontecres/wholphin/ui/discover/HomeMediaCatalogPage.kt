@@ -92,6 +92,7 @@ fun HomeMediaCatalogPage(
 private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, groupedCatalogEnabled: Boolean) {
     val query = rememberTextFieldState()
     val scope = rememberCoroutineScope()
+    val queryFocus = remember { FocusRequester() }
     val downloadsFocus = remember { FocusRequester() }
     val confirmFocus = remember { FocusRequester() }
     var busy by remember { mutableStateOf(false) }
@@ -132,13 +133,19 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
     // Keep the working catalogue reachable even when the diagnostic preview is enabled.
     // The preview is read-only and never implicitly falls back to another search.
     fun searchCatalogue(grouped: Boolean) {
+        if (busy) return
+        val submittedQuery = query.text.toString().trim()
+        if (submittedQuery.isEmpty() || submittedQuery.length > 200 || submittedQuery.any { it.code < 32 }) {
+            error = if (submittedQuery.isEmpty()) "Введите название фильма или сериала." else "Введите название длиной до 200 символов."
+            queryFocus.tryRequestFocus()
+            return
+        }
         run("search") {
             selected = null
             showActivity = false
             results = emptyList()
             catalogSearchCount = null
             groupedSnapshot = null
-            val submittedQuery = query.text.toString()
             if (grouped) {
                 groupedSnapshot = api.groupedCatalog(submittedQuery)
             } else {
@@ -221,13 +228,13 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier, group
 
     Column(modifier = modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Поиск фильмов и сериалов", style = MaterialTheme.typography.headlineSmall)
-        EditTextBox(state = query, modifier = Modifier.testTag("home_catalog_query"), enabled = !busy)
+        EditTextBox(state = query, modifier = Modifier.focusRequester(queryFocus).testTag("home_catalog_query"), enabled = !busy)
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(enabled = !busy && query.text.isNotBlank(), onClick = {
+            Button(enabled = !busy, onClick = {
                 searchCatalogue(false)
             }) { Text("Найти") }
             if (groupedCatalogEnabled) {
-                Button(enabled = !busy && query.text.isNotBlank(), onClick = {
+                Button(enabled = !busy, onClick = {
                     searchCatalogue(true)
                 }) { Text("Проверка каталога") }
             }
