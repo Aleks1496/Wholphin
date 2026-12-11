@@ -460,7 +460,11 @@ class BasicUiTests {
         composeTestRule.onNodeWithText("Источники: NoNaMe Club: 1 · RuTor: 1", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithText("A short example synopsis", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("grouped_catalog_item_unknown-null").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("grouped_catalog_item_movie-42").performClick()
+        composeTestRule.onNodeWithTag("grouped_catalog_item_movie-42")
+            .performScrollTo()
+            .requestFocus()
+            .assertIsFocused()
+            .performClickEnter()
         composeTestRule.runOnIdle { Assert.assertEquals(42, selectedTmdbId.value) }
         composeTestRule.waitForIdle()
         coVerify(exactly = 1) { catalog.poster("https://image.tmdb.org/t/p/w342/example.jpg") }
