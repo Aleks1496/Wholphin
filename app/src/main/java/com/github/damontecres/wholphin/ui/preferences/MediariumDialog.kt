@@ -27,6 +27,7 @@ import com.github.damontecres.wholphin.api.mediarium.MediariumConnection
 import com.github.damontecres.wholphin.api.mediarium.MediariumConnectionStore
 import com.github.damontecres.wholphin.api.mediarium.MediariumHttpException
 import com.github.damontecres.wholphin.api.mediarium.MediariumTitle
+import com.github.damontecres.wholphin.api.mediarium.withPreviousArtwork
 import com.github.damontecres.wholphin.ui.components.BasicDialog
 import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.components.EditTextBox
@@ -134,19 +135,30 @@ fun MediariumDialog(serverId: UUID, userId: UUID, onDismissRequest: () -> Unit) 
                 ) { Text("Подключиться") }
             } else {
                 Text(connection)
-                Text("Поиск по каталогу")
+                Text("Найти произведение для заявки")
                 EditTextBox(state = query, enabled = !busy)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(enabled = !busy && query.text.isNotBlank(), onClick = {
                         run {
                             lines = emptyList()
                             selected = null
-                            results = api!!.search(query.text.toString()).filter {
-                                it.tmdbId > 0 && it.kind in setOf("movie", "tv")
-                            }.take(12)
-                            if (results.isEmpty()) lines = listOf("Ничего не найдено")
+                            val snapshot = api!!.groupedCatalog(query.text.toString())
+                            val tracked = api!!.library().associateBy { it.kind to it.tmdbId }
+                            results = snapshot.titles.take(12).map { group ->
+                                val candidate = MediariumTitle(
+                                    kind = group.kind,
+                                    tmdbId = requireNotNull(group.tmdbId),
+                                    title = group.title,
+                                    year = group.year ?: 0,
+                                    posterUrl = group.posterUrl(),
+                                    overview = group.overview,
+                                )
+                                tracked[candidate.kind to candidate.tmdbId]?.asTitle()?.withPreviousArtwork(candidate)
+                                    ?: candidate
+                            }
+                            lines = snapshot.summaryLines()
                         }
-                    }) { Text("Поиск") }
+                    }) { Text("Найти") }
                     Button(enabled = !busy, onClick = {
                         run {
                             lines = emptyList()
