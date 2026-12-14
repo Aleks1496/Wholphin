@@ -469,7 +469,7 @@ class MediariumApiTest {
                     """[{"id":7,"tmdbId":42,"title":"Test","status":"missing","posterUrl":"https://image.tmdb.org/t/p/w500/test.jpg"}]"""
                 }
                 "/api/series" -> """[{"id":7,"tmdbId":43,"title":"Show","episodeCount":10,"downloadedCount":3}]"""
-                "/api/queue" -> """[{"id":1,"movieId":7,"title":"Test","status":"downloading","progressPct":42.5}]"""
+                "/api/queue" -> """[{"id":1,"movieId":7,"title":"Test","status":"downloading","progressPct":42.5,"seeds":2,"peers":5,"protocol":"torrent"}]"""
                 else -> error("Unexpected native path")
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
@@ -480,6 +480,8 @@ class MediariumApiTest {
         val show = rows.single { it.kind == "tv" }
         assertEquals("downloading", movie.status)
         assertEquals(42, movie.asTitle().displayPercent)
+        assertEquals("Сиды: 2 · Пиры: 5", movie.asTitle().swarmLabel())
+        assertNull(movie.asTitle().downloadReason)
         assertNotNull(movie.posterUrl)
         assertEquals("partial", show.status)
         assertNull(show.progressPct)
@@ -539,6 +541,23 @@ class MediariumApiTest {
         assertEquals(10, show.episodeCount)
         assertEquals(3, show.downloadedCount)
         assertNull(show.displayPercent)
+    }
+
+    @Test
+    fun downloadDiagnosisUsesLiveCountersAndNeverDisplaysRawErrors() {
+        val zero = MediariumQueueItem(1, "Fixture", "downloading", progressPct = 0.0, peers = 0, seeds = 0)
+        assertEquals("Нет подключённых пиров", zero.diagnosticReason())
+        assertEquals("Пиры подключены, данных пока нет", zero.copy(peers = 1).diagnosticReason())
+        assertEquals("Данных пока нет, причина неизвестна", zero.copy(peers = null).diagnosticReason())
+        assertEquals("Нет подключённых пиров", zero.copy(progressPct = 42.0).diagnosticReason())
+        assertNull(zero.copy(progressPct = 42.0, peers = 1).diagnosticReason())
+        assertEquals("Данные долго не поступают", zero.copy(status = "failed", error = "no data for 1 hour; https://example.invalid/secret").diagnosticReason())
+        assertEquals("Причина ошибки не уточнена", zero.copy(status = "failed", error = "https://example.invalid/secret").diagnosticReason())
+        assertEquals("Место в очереди: 2", zero.copy(status = "queued", queuePosition = 2).diagnosticReason())
+        val title = MediariumLibraryItem(1, "movie", 42, "Fixture", "downloading", seeds = 0, peers = 0).asTitle()
+        assertEquals("Сиды: 0 · Пиры: 0", title.swarmLabel())
+        assertEquals("Сиды: — · Пиры: 0", title.copy(seeds = null).swarmLabel())
+        assertNull(title.copy(seeds = null, peers = null).swarmLabel())
     }
 
     @Test

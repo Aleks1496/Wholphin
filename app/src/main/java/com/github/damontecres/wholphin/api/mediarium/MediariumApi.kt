@@ -352,7 +352,9 @@ class MediariumApi(
                     else -> row.status ?: "missing"
                 }
                 MediariumLibraryItem(row.id, kind, row.tmdbId, row.title, status,
-                    row.year, row.poster(), row.overview, job?.progressPct, row.episodeCount, row.downloadedCount, row.releaseDate)
+                    row.year, row.poster(), row.overview, job?.progressPct, row.episodeCount, row.downloadedCount, row.releaseDate,
+                    seeds = job?.seeds?.takeIf { it >= 0 }, peers = job?.peers?.takeIf { it >= 0 },
+                    downloadReason = job?.diagnosticReason())
             }
         }
     }
@@ -532,6 +534,9 @@ data class MediariumTitle(
     val progressPct: Double? = null,
     val episodeCount: Int? = null,
     val downloadedCount: Int? = null,
+    val seeds: Int? = null,
+    val peers: Int? = null,
+    val downloadReason: String? = null,
 ) {
     val displayPercent: Int? get() = progressPct?.takeIf { it.isFinite() && it in 0.0..100.0 }?.toInt()
 }
@@ -567,9 +572,56 @@ data class MediariumQueueItem(
     val progressPct: Double? = null,
     val movieId: Long? = null,
     val seriesId: Long? = null,
+    val protocol: String? = null,
+    val seeds: Int? = null,
+    val peers: Int? = null,
+    val note: String? = null,
+    val error: String? = null,
+    val queuePosition: Int? = null,
 ) {
     val displayPercent: Int?
         get() = progressPct?.takeIf { it.isFinite() && it in 0.0..100.0 }?.toInt()
+}
+
+/** Only fixed, localized descriptions are shown. Never expose a raw tracker
+ * URL, passkey, file path or other server-supplied diagnostic text.
+ * A zero peer count is an observation, not proof that a release is dead.
+ */
+internal fun MediariumQueueItem.diagnosticReason(): String? {
+    val diagnostic = listOfNotNull(note, error).joinToString(" ").lowercase()
+    val known = when {
+        "no space" in diagnostic || "disk" in diagnostic && "full" in diagnostic ||
+            "free space" in diagnostic || "not enough room" in diagnostic -> "Недостаточно места на диске"
+        "permission denied" in diagnostic || "read-only file system" in diagnostic -> "Нет доступа к файлам"
+        "no metadata" in diagnostic -> "Не получены сведения о раздаче"
+        "no data" in diagnostic || "no progress" in diagnostic || "stall" in diagnostic ||
+            "no one seems to be sharing" in diagnostic -> "Данные долго не поступают"
+        "no peer" in diagnostic || "no seed" in diagnostic -> "Нет доступных подключений"
+        "timeout" in diagnostic || "timed out" in diagnostic -> "Истекло время ожидания"
+        "connection refused" in diagnostic || "unreachable" in diagnostic -> "Ошибка сетевого соединения"
+        "tracker" in diagnostic && ("failed" in diagnostic || "error" in diagnostic) -> "Ошибка обращения к трекеру"
+        else -> null
+    }
+    return when (status) {
+        "queued" -> known ?: queuePosition?.takeIf { it > 0 }?.let { "Место в очереди: $it" } ?: "Ожидает свободного места в очереди"
+        "paused" -> "Загрузка приостановлена"
+        "stopped" -> "Загрузка остановлена"
+        "failed" -> known ?: "Причина ошибки не уточнена"
+        "conflict" -> "Требуется обработка конфликта файлов"
+        "downloading" -> known ?: when {
+            peers == 0 -> "Нет подключённых пиров"
+            progressPct == 0.0 && peers != null && peers > 0 -> "Пиры подключены, данных пока нет"
+            progressPct == 0.0 -> "Данных пока нет, причина неизвестна"
+            !note.isNullOrBlank() -> "Сервер сообщает о задержке"
+            else -> null
+        }
+        else -> null
+    }
+}
+
+internal fun MediariumTitle.swarmLabel(): String? {
+    if (seeds == null && peers == null) return null
+    return "Сиды: ${seeds?.takeIf { it >= 0 } ?: "—"} · Пиры: ${peers?.takeIf { it >= 0 } ?: "—"}"
 }
 
 @Serializable
@@ -634,7 +686,11 @@ data class MediariumLibraryItem(
     val year: Int = 0, val posterUrl: String? = null, val overview: String? = null,
     val progressPct: Double? = null, val episodeCount: Int? = null, val downloadedCount: Int? = null,
     val releaseDate: String? = null,
+    val seeds: Int? = null,
+    val peers: Int? = null,
+    val downloadReason: String? = null,
 ) {
     fun asTitle() = MediariumTitle(kind, tmdbId, title, year, true, status, posterUrl, overview,
-        releaseDate = releaseDate, progressPct = progressPct, episodeCount = episodeCount, downloadedCount = downloadedCount)
+        releaseDate = releaseDate, progressPct = progressPct, episodeCount = episodeCount, downloadedCount = downloadedCount,
+        seeds = seeds, peers = peers, downloadReason = downloadReason)
 }

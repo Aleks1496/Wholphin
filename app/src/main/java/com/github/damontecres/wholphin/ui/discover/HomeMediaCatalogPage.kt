@@ -53,6 +53,7 @@ import com.github.damontecres.wholphin.api.mediarium.withPreviousArtwork
 import com.github.damontecres.wholphin.api.mediarium.tmdbPosterFilename
 import com.github.damontecres.wholphin.api.mediarium.isUpcomingMovie
 import com.github.damontecres.wholphin.api.mediarium.premiereLabel
+import com.github.damontecres.wholphin.api.mediarium.swarmLabel
 import com.github.damontecres.wholphin.data.ServerRepository
 import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.components.EditTextBox
@@ -233,9 +234,11 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
             Text(title.title, style = MaterialTheme.typography.headlineSmall)
             if (title.year > 0) Text(title.year.toString())
             Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                Box(Modifier.width(156.dp)) { HomeMediaPosterCard(api, title) {} }
+                Box(Modifier.width(156.dp)) { HomeMediaPosterCard(api, title, showDiagnostics = false) {} }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(homeMediaStatus(title), style = MaterialTheme.typography.titleMedium)
+                    title.swarmLabel()?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    title.downloadReason?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     title.premiereLabel()?.let { Text("Премьера: $it") }
                     if (checkingPremiere) Text("Проверяем дату премьеры…")
                     else if (title.kind == "movie" && title.premiereLabel() == null) Text(if (premiereUnavailable) "Не удалось уточнить дату премьеры" else "Дата премьеры неизвестна")
@@ -286,7 +289,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
             }
         } else if (selected == null && visibleTitles.isNotEmpty()) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(124.dp),
+                columns = GridCells.Adaptive(168.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -306,7 +309,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
 
 
 @Composable
-private fun HomeMediaPosterCard(api: MediariumApi, title: MediariumTitle, onClick: () -> Unit) {
+private fun HomeMediaPosterCard(api: MediariumApi, title: MediariumTitle, showDiagnostics: Boolean = true, onClick: () -> Unit) {
     val image by produceState<ImageBitmap?>(null, api, title.kind, title.tmdbId, tmdbPosterFilename(title.posterUrl)) {
         value = null
         try {
@@ -338,6 +341,10 @@ private fun HomeMediaPosterCard(api: MediariumApi, title: MediariumTitle, onClic
         }
         Text(title.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
         Text((if (title.year > 0) title.year.toString() + " · " else "") + homeMediaStatus(title), style = MaterialTheme.typography.bodySmall)
+        if (showDiagnostics) {
+            title.swarmLabel()?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            title.downloadReason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
         title.displayPercent?.let { percent ->
             Box(Modifier.fillMaxWidth().height(5.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
                 Box(Modifier.fillMaxWidth(percent / 100f).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
