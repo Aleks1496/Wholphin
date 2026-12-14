@@ -502,6 +502,28 @@ class BasicUiTests {
 
     @Test
     @Config(qualifiers = "w960dp-h540dp-land")
+    fun catalogueDownloadCardShowsSwarmAndNoPeerReason() {
+        val catalog = mockk<MediariumApi>()
+        coEvery { catalog.library() } returns listOf(
+            MediariumLibraryItem(1, "movie", 42, "Fixture", "downloading",
+                progressPct = 0.0, seeds = 0, peers = 0, downloadReason = "Нет подключённых пиров"),
+        )
+        coEvery { catalog.posterForTitle(any()) } returns null
+        composeTestRule.setContent {
+            WholphinTheme {
+                HomeMediaCatalogPage(catalog, Modifier.fillMaxSize().padding(start = 80.dp))
+            }
+        }
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Сиды: 0 · Пиры: 0").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("Сиды: 0 · Пиры: 0").assertExists()
+        composeTestRule.onNodeWithText("Нет подключённых пиров").assertExists()
+        composeTestRule.onNodeWithText("Загружается · 0%").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land")
     fun catalogueInitiallyFocusesDownloadsAndLoadsActivity() {
         val catalog = mockk<MediariumApi>()
         coEvery { catalog.library() } returns emptyList()

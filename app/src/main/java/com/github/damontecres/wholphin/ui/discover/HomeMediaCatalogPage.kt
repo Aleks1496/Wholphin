@@ -243,7 +243,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
                     if (checkingPremiere) Text("Проверяем дату премьеры…")
                     else if (title.kind == "movie" && title.premiereLabel() == null) Text(if (premiereUnavailable) "Не удалось уточнить дату премьеры" else "Дата премьеры неизвестна")
             title.overview?.takeIf { it.isNotBlank() }?.let {
-                Text(it, maxLines = 7, overflow = TextOverflow.Ellipsis)
+                Text(it, maxLines = if (title.downloadReason != null || title.swarmLabel() != null) 4 else 7, overflow = TextOverflow.Ellipsis)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (canChoose) {
@@ -289,7 +289,7 @@ private fun HomeMediaCatalogSession(api: MediariumApi, modifier: Modifier) {
             }
         } else if (selected == null && visibleTitles.isNotEmpty()) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(168.dp),
+                columns = GridCells.Adaptive(148.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
