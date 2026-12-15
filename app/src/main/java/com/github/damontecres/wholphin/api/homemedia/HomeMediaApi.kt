@@ -79,6 +79,7 @@ class HomeMediaApi(
                 action == null -> method in setOf("GET", "DELETE") && body == null
                 action == "file" -> method == "POST" && body != null
                 action == "heartbeat" -> method == "POST" && body != null
+                action == "progress" -> (method == "GET" && body == null) || (method == "PUT" && body != null)
                 else -> false
             },
         )
@@ -117,6 +118,47 @@ class HomeMediaApi(
 
     suspend fun closeStream(sessionId: String) =
         execute(streamRequest("DELETE", sessionId), 204) { Unit }
+
+    suspend fun progress(sessionId: String): CoreProgress =
+        execute(streamRequest("GET", sessionId, "progress"), 200) { wireJson.decodeFromString<CoreProgress>(it) }
+
+    internal fun progressRequest(
+        sessionId: String,
+        fileId: Int,
+        positionMs: Long,
+        durationMs: Long,
+        completed: Boolean,
+        revision: ULong,
+    ): Request {
+        require(fileId > 0 && durationMs in 1..604800000L && positionMs in 0..durationMs)
+        return streamRequest(
+            "PUT", sessionId, "progress",
+            jsonBody(CoreProgressUpdate(fileId, positionMs, durationMs, completed, revision)),
+        )
+    }
+
+    // A conflict or uncertain write must be surfaced, not retried with a
+    // newly fetched revision that could overwrite another player's progress.
+    suspend fun saveProgress(
+        sessionId: String,
+        fileId: Int,
+        positionMs: Long,
+        durationMs: Long,
+        completed: Boolean,
+        revision: ULong,
+    ): CoreProgress = execute(
+        progressRequest(sessionId, fileId, positionMs, durationMs, completed, revision), 200,
+    ) { wireJson.decodeFromString<CoreProgress>(it) }
+
+    /** The caller must release the player in the playback block's finally. */
+    suspend fun <T> duringPlayback(sessionId: String, playback: suspend () -> T): T {
+        require(sessionId.matches(Regex("hs_[0-9a-f]{48}")))
+        return runCorePlayback(
+            heartbeat = { heartbeat(sessionId) },
+            close = { closeStream(sessionId) },
+            playback = playback,
+        )
+    }
 
     internal fun mediaUrl(sessionId: String): HttpUrl {
         require(sessionId.matches(Regex("hs_[0-9a-f]{48}")))
@@ -286,4 +328,26 @@ data class CoreStreamState(
     val noDataSeconds: Long,
     val files: List<CorePlaybackFile>,
     val selectedFile: Int,
+)
+
+@Serializable
+private data class CoreProgressUpdate(
+    val fileId: Int,
+    val positionMs: Long,
+    val durationMs: Long,
+    val completed: Boolean,
+    val revision: ULong,
+)
+
+@Serializable
+data class CoreProgress(
+    val fileId: Int,
+    val key: String,
+    val fileName: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val completed: Boolean,
+    val revision: ULong,
+    val updatedAt: String,
+    val catalogue: CoreIdentity? = null,
 )
