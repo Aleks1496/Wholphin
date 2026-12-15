@@ -46,9 +46,10 @@ fun CoreCataloguePage(
     api: HomeMediaApi,
     onWatch: (CoreRelease) -> Unit,
     modifier: Modifier = Modifier,
+    onSave: ((CoreRelease) -> Unit)? = null,
 ) {
     key(api) {
-        CoreCatalogueSession(api, onWatch, modifier)
+        CoreCatalogueSession(api, onWatch, modifier, onSave)
     }
 }
 
@@ -57,6 +58,7 @@ private fun CoreCatalogueSession(
     api: HomeMediaApi,
     onWatch: (CoreRelease) -> Unit,
     modifier: Modifier,
+    onSave: ((CoreRelease) -> Unit)?,
 ) {
     val scope = rememberCoroutineScope()
     val query = rememberTextFieldState()
@@ -141,7 +143,7 @@ private fun CoreCatalogueSession(
         if (snapshot != null && selected != null) {
             Text(selected.title, style = MaterialTheme.typography.titleLarge, maxLines = 4)
             Text(releaseSummary(selected))
-            Button(modifier = Modifier.focusRequester(resultFocus), onClick = {
+            fun dispatch(action: (CoreRelease) -> Unit) {
                 if (coreReferenceExpired(startedAt, SystemClock.elapsedRealtime(), snapshot.referenceTtlSeconds)) {
                     release = null
                     group = null
@@ -149,10 +151,16 @@ private fun CoreCatalogueSession(
                     result = null
                     error = "Срок действия раздачи истёк. Повторите поиск."
                 } else {
-                    // The host opens the dedicated playback flow; no raw torrent URL.
-                    onWatch(selected)
+                    action(selected)
                 }
-            }) { Text("Смотреть онлайн") }
+            }
+            Button(modifier = Modifier.focusRequester(resultFocus), onClick = { dispatch(onWatch) }) {
+                Text("Смотреть онлайн")
+            }
+            Button(enabled = onSave != null, onClick = { onSave?.let { dispatch(it) } }) {
+                Text("Сохранить для последующего просмотра")
+            }
+            if (onSave == null) Text("Сохранение пока недоступно.")
         } else if (snapshot != null && (group != null || unresolved)) {
             Text(group?.identity?.title ?: "Без точного совпадения", style = MaterialTheme.typography.titleLarge)
             val releases = group?.releases ?: snapshot.unresolved.map { it.release }
