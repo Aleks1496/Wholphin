@@ -10,6 +10,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.Buffer
@@ -65,23 +66,77 @@ class HomeMediaApi(
             .build()
     }
 
+    internal fun streamRequest(method: String, sessionId: String? = null, action: String? = null, body: RequestBody? = null): Request {
+        require(sessionId == null || sessionId.matches(Regex("hs_[0-9a-f]{48}")))
+        require(
+            when {
+                sessionId == null -> method == "POST" && action == null && body != null
+                action == null -> method in setOf("GET", "DELETE") && body == null
+                action == "file" -> method == "POST" && body != null
+                action == "heartbeat" -> method == "POST" && body != null
+                else -> false
+            },
+        )
+        val url = base.newBuilder().addPathSegments("api/home-media/streams").apply {
+            sessionId?.let { addPathSegment(it) }
+            action?.let { addPathSegment(it) }
+        }.build()
+        return Request.Builder().url(url)
+            .header("Accept", "application/json")
+            .header("Authorization", "Bearer $sessionToken")
+            .method(method, body)
+            .build()
+    }
+
+    internal fun openRequest(releaseRef: String): Request {
+        require(releaseRef.matches(Regex("hm_[0-9a-f]{48}")))
+        return streamRequest("POST", body = jsonBody(OpenStream(releaseRef)))
+    }
+
+    internal fun selectRequest(sessionId: String, fileId: Int): Request {
+        require(fileId > 0)
+        return streamRequest("POST", sessionId, "file", jsonBody(SelectFile(fileId)))
+    }
+
+    suspend fun openStream(releaseRef: String): CoreSession =
+        execute(openRequest(releaseRef), 201) { wireJson.decodeFromString<CoreSession>(it) }
+
+    suspend fun streamState(sessionId: String): CoreStreamState =
+        execute(streamRequest("GET", sessionId), 200) { wireJson.decodeFromString<CoreStreamState>(it) }
+
+    suspend fun selectFile(sessionId: String, fileId: Int) =
+        execute(selectRequest(sessionId, fileId), 204) { Unit }
+
+    suspend fun heartbeat(sessionId: String) =
+        execute(streamRequest("POST", sessionId, "heartbeat", ByteArray(0).toRequestBody(null)), 204) { Unit }
+
+    suspend fun closeStream(sessionId: String) =
+        execute(streamRequest("DELETE", sessionId), 204) { Unit }
+
+    private inline fun <reified T> jsonBody(value: T): RequestBody =
+        wireJson.encodeToString(value).toRequestBody("application/json".toMediaType())
+
     /**
      * No automatic retries for POST. A cancelled TV search cancels its HTTP
      * call so the server can release the per-user search admission slot.
      */
     suspend fun search(query: String, kind: String = "all"): CoreCatalogue =
+        execute(searchRequest(query, kind), 200, ::decodeCatalogue)
+
+    private suspend fun <T> execute(request: Request, expectedStatus: Int, decode: (String) -> T): T =
         suspendCancellableCoroutine { continuation ->
-            val call = client.newCall(searchRequest(query, kind))
+            val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    continuation.resumeWith(Result.failure(IOException("Core search transport failed")))
+                    continuation.resumeWith(Result.failure(IOException("Core transport failed")))
                 }
 
                 override fun onResponse(call: Call, response: Response) {
                     val result = runCatching {
                         response.use {
-                            if (it.code != 200) throw HomeMediaHttpException(it.code)
+                            if (it.code != expectedStatus) throw HomeMediaHttpException(it.code)
+                            if (expectedStatus == 204) return@use decode("")
                             val body = it.body ?: throw IOException("Empty Core response")
                             if (body.contentLength() > MAX_RESPONSE_BYTES) {
                                 throw IOException("Core response too large")
@@ -95,7 +150,7 @@ class HomeMediaApi(
                                     throw IOException("Core response too large")
                                 }
                             }
-                            decodeCatalogue(buffer.readUtf8())
+                            decode(buffer.readUtf8())
                         }
                     }
                     // Do not surface raw server bodies or transport exception messages.
@@ -153,3 +208,27 @@ data class CoreUnresolved(val release: CoreRelease, val reason: String)
 
 @Serializable
 data class CoreSource(val sourceId: String, val status: String, val count: Int, val coverage: String)
+
+@Serializable
+private data class OpenStream(val releaseRef: String)
+
+@Serializable
+private data class SelectFile(val fileId: Int)
+
+@Serializable
+data class CoreSession(val id: String, val state: String, val readers: Int)
+
+@Serializable
+data class CorePlaybackFile(val id: Int, val name: String, val sizeBytes: Long)
+
+@Serializable
+data class CoreStreamState(
+    val id: String,
+    val state: String,
+    val readers: Int,
+    val activity: String,
+    val deliveredBytes: ULong,
+    val noDataSeconds: Long,
+    val files: List<CorePlaybackFile>,
+    val selectedFile: Int,
+)
