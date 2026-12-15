@@ -68,4 +68,43 @@ class HomeMediaApiTest {
         assertEquals("unavailable", result.metadataStatus)
         assertTrue(result.groups.isEmpty())
     }
+
+    @Test
+    fun streamRequestsUseOnlyOpaqueReferencesAndFixedRoutes() {
+        val api = HomeMediaApi("https://core.example.invalid", "fixture-token")
+        val ref = "hm_" + "a".repeat(48)
+        val session = "hs_" + "b".repeat(48)
+        val open = api.openRequest(ref)
+        assertEquals("POST", open.method)
+        assertEquals("/api/home-media/streams", open.url.encodedPath)
+        val buffer = Buffer()
+        requireNotNull(open.body).writeTo(buffer)
+        assertEquals("""{"releaseRef":"$ref"}""", buffer.readUtf8())
+        val select = api.selectRequest(session, 3)
+        assertEquals("/api/home-media/streams/$session/file", select.url.encodedPath)
+        requireNotNull(select.body).writeTo(buffer)
+        assertEquals("""{"fileId":3}""", buffer.readUtf8())
+        val close = api.streamRequest("DELETE", session)
+        assertEquals("/api/home-media/streams/$session", close.url.encodedPath)
+        assertEquals("Bearer fixture-token", close.header("Authorization"))
+        assertNull(close.body)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun refusesArbitraryTorrentUrl() {
+        HomeMediaApi("https://core.example.invalid", "fixture-token")
+            .openRequest("https://example.invalid/torrent")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun refusesPathInjectionInSessionId() {
+        HomeMediaApi("https://core.example.invalid", "fixture-token")
+            .streamRequest("GET", "../history")
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun refusesUnselectedFileId() {
+        HomeMediaApi("https://core.example.invalid", "fixture-token")
+            .selectRequest("hs_" + "a".repeat(48), 0)
+    }
 }
