@@ -29,6 +29,7 @@ import com.github.damontecres.wholphin.api.homemedia.HomeMediaHttpException
 import com.github.damontecres.wholphin.ui.components.Button
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -82,7 +83,7 @@ private fun CoreMediaSession(
         error = ""
         historyWarning = false
         stopping = false
-        job = scope.launch {
+        job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 controller.play(
                     releaseRef = release.releaseRef,
@@ -164,6 +165,7 @@ private fun CoreMediaSession(
                             binding.view = view
                             view.player = current
                         },
+                        onReset = null,
                         onRelease = { view ->
                             view.player = null
                             if (binding.view === view) binding.view = null
