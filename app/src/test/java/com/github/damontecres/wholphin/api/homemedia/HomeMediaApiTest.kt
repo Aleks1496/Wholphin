@@ -5,6 +5,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import okio.Buffer
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
 import okhttp3.Request
 import java.io.IOException
 
@@ -150,5 +154,85 @@ class HomeMediaApiTest {
         val session = "hs_" + "b".repeat(48)
         val url = api.mediaUrl(session).newBuilder().addQueryParameter("token", "untrusted").build()
         api.authorizeMediaRequest(session, Request.Builder().url(url).build())
+    }
+
+    @Test
+    fun progressCarriesExactRevisionAndAllowsRewind() {
+        val api = HomeMediaApi("https://core.example.invalid", "fixture-token")
+        val session = "hs_" + "b".repeat(48)
+        val request = api.progressRequest(session, 2, 1000, 90000, false, ULong.MAX_VALUE)
+        assertEquals("PUT", request.method)
+        assertEquals("/api/home-media/streams/$session/progress", request.url.encodedPath)
+        val buffer = Buffer()
+        requireNotNull(request.body).writeTo(buffer)
+        assertEquals(
+            """{"fileId":2,"positionMs":1000,"durationMs":90000,"completed":false,"revision":18446744073709551615}""",
+            buffer.readUtf8(),
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun progressRejectsUnknownDuration() {
+        HomeMediaApi("https://core.example.invalid", "fixture-token")
+            .progressRequest("hs_" + "b".repeat(48), 2, 0, 0, false, 0uL)
+    }
+
+    @Test
+    fun playbackKeepsSessionAliveThenCloses() = runTest {
+        val events = mutableListOf<String>()
+        val result = runCorePlayback(
+            heartbeat = { events += "heartbeat" },
+            close = { events += "close" },
+        ) {
+            try {
+                delay(65_000)
+                "finished"
+            } finally {
+                events += "release"
+            }
+        }
+        assertEquals("finished", result)
+        assertEquals(listOf("heartbeat", "heartbeat", "heartbeat", "release", "close"), events)
+    }
+
+    @Test
+    fun cancellingPlaybackStillReleasesThenCloses() = runTest {
+        val events = mutableListOf<String>()
+        val job = launch {
+            runCorePlayback(
+                heartbeat = { events += "heartbeat" },
+                close = { delay(100); events += "close" },
+            ) {
+                try {
+                    delay(100_000)
+                } finally {
+                    events += "release"
+                }
+            }
+        }
+        delay(1)
+        job.cancelAndJoin()
+        assertEquals(listOf("heartbeat", "release", "close"), events)
+    }
+
+    @Test
+    fun failedHeartbeatEndsPlaybackAndCloses() = runTest {
+        val events = mutableListOf<String>()
+        var count = 0
+        try {
+            runCorePlayback(
+                heartbeat = { if (++count == 2) throw IOException("fixture"); events += "heartbeat" },
+                close = { events += "close" },
+            ) {
+                try {
+                    delay(100_000)
+                } finally {
+                    events += "release"
+                }
+            }
+            throw AssertionError("Expected heartbeat failure")
+        } catch (_: IOException) {
+            assertEquals(listOf("heartbeat", "release", "close"), events)
+        }
     }
 }
