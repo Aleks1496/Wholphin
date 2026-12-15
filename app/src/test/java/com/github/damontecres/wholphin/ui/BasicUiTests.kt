@@ -684,6 +684,7 @@ class BasicUiTests {
         composeTestRule.onNodeWithTag("core_release_0").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.onNodeWithText("Смотреть онлайн").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            TestModule.testDispatcher.scheduler.runCurrent()
             composeTestRule.onAllNodesWithText("Потоковый сервис пока недоступен.").fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.onNodeWithTag("core_catalog_query").assertIsDisplayed()
