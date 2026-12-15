@@ -168,7 +168,8 @@ private fun CoreCatalogueSession(
                 items(releases.size) { index ->
                     val item = releases[index]
                     Button(
-                        modifier = Modifier.fillMaxWidth().then(if (index == 0) Modifier.focusRequester(resultFocus) else Modifier),
+                        modifier = Modifier.fillMaxWidth().testTag("core_release_$index").then(if (index == 0) Modifier.focusRequester(resultFocus) else Modifier),
+                        contentHeight = 76.dp,
                         onClick = { release = item },
                     ) {
                         Column {
@@ -188,7 +189,7 @@ private fun CoreCatalogueSession(
                 items(snapshot.groups.size) { index ->
                     val item = snapshot.groups[index]
                     Button(
-                        modifier = Modifier.fillMaxWidth().then(if (index == 0) Modifier.focusRequester(resultFocus) else Modifier),
+                        modifier = Modifier.fillMaxWidth().testTag("core_group_$index").then(if (index == 0) Modifier.focusRequester(resultFocus) else Modifier),
                         onClick = { group = item },
                     ) {
                         Text("${item.identity.title} (${item.identity.year}) · ${item.releases.size} раздач")
@@ -221,7 +222,8 @@ fun CoreFilePicker(
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(files, key = { it.id }) { file ->
                 Button(
-                    modifier = Modifier.fillMaxWidth().then(if (file.id == files.firstOrNull()?.id) Modifier.focusRequester(focus) else Modifier),
+                    modifier = Modifier.fillMaxWidth().testTag("core_file_${file.id}").then(if (file.id == files.firstOrNull()?.id) Modifier.focusRequester(focus) else Modifier),
+                    contentHeight = 76.dp,
                     onClick = { onSelected(file.id) },
                 ) { Text("${file.name} · ${formatCoreBytes(file.sizeBytes)}", maxLines = 3) }
             }
