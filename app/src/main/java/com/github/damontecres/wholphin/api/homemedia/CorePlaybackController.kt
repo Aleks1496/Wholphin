@@ -25,6 +25,7 @@ class CorePlaybackController(private val api: HomeMediaApi) {
         chooseFile: suspend (List<CorePlaybackFile>) -> Int,
         createPlayer: suspend () -> ExoPlayer,
         onHistoryWarning: () -> Unit,
+        onPlayerChanged: (ExoPlayer?) -> Unit = {},
     ) = withContext(Dispatchers.Main.immediate) {
         val session = api.openStream(releaseRef)
         api.duringPlayback(session.id) {
@@ -60,6 +61,7 @@ class CorePlaybackController(private val api: HomeMediaApi) {
             try {
                 check(player.applicationLooper == Looper.getMainLooper())
                 player.setMediaSource(api.mediaSource(session.id), tracker.resumePositionMs)
+                onPlayerChanged(player)
                 player.prepare()
                 player.play()
                 var nextSave = SystemClock.elapsedRealtime() + 30_000L
@@ -84,7 +86,11 @@ class CorePlaybackController(private val api: HomeMediaApi) {
                 try {
                     if (started || ended) latest = snapshot(player, ended) ?: latest
                 } finally {
-                    player.release()
+                    try {
+                        onPlayerChanged(null)
+                    } finally {
+                        player.release()
+                    }
                 }
                 latest?.let { final ->
                     withContext(NonCancellable) { persist(final) }
