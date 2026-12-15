@@ -620,19 +620,23 @@ class BasicUiTests {
             emptyList(), emptyList(), 600,
         )
         var watched: CoreRelease? = null
+        var saved: CoreRelease? = null
         composeTestRule.setContent {
-            WholphinTheme { CoreCataloguePage(core, { watched = it }, Modifier.fillMaxSize()) }
+            WholphinTheme { CoreCataloguePage(core, { watched = it }, Modifier.fillMaxSize(), onSave = { saved = it }) }
         }
         composeTestRule.onNodeWithTag("core_catalog_query").performTextInput("Open example")
-        composeTestRule.onNodeWithText("Найти").performClick()
+        composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             composeTestRule.onAllNodesWithText("Open example (2020) · 1 раздач").fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithText("Open example (2020) · 1 раздач").performClick()
-        composeTestRule.onNodeWithText("Open example release").performClick()
+        composeTestRule.onNodeWithTag("core_group_0").requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.onNodeWithTag("core_release_0").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.onNodeWithText("Смотреть онлайн").assertIsDisplayed()
         Assert.assertNull(watched)
-        composeTestRule.onNodeWithText("Смотреть онлайн").performClick()
+        Assert.assertNull(saved)
+        composeTestRule.onNodeWithText("Сохранить для последующего просмотра").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.runOnIdle { Assert.assertEquals(release, saved); Assert.assertNull(watched) }
+        composeTestRule.onNodeWithText("Смотреть онлайн").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.runOnIdle { Assert.assertEquals(release, watched) }
     }
 
@@ -648,7 +652,7 @@ class BasicUiTests {
                 )
             }
         }
-        composeTestRule.onNodeWithText("Episode 2.mkv", substring = true).performClick()
+        composeTestRule.onNodeWithTag("core_file_7").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.runOnIdle { Assert.assertEquals(7, selected) }
     }
 }
