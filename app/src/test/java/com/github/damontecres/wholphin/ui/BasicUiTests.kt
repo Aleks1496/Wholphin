@@ -35,6 +35,8 @@ import com.github.damontecres.wholphin.api.homemedia.CorePlaybackFile
 import com.github.damontecres.wholphin.api.homemedia.HomeMediaApi
 import com.github.damontecres.wholphin.ui.discover.CoreCataloguePage
 import com.github.damontecres.wholphin.ui.discover.CoreFilePicker
+import com.github.damontecres.wholphin.ui.discover.CoreMediaScreen
+import com.github.damontecres.wholphin.api.homemedia.HomeMediaHttpException
 import com.github.damontecres.wholphin.api.mediarium.MediariumAddResult
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
 import com.github.damontecres.wholphin.api.mediarium.MediariumGroupedCatalog
@@ -654,5 +656,37 @@ class BasicUiTests {
         }
         composeTestRule.onNodeWithTag("core_file_7").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.runOnIdle { Assert.assertEquals(7, selected) }
+    }
+
+    @Test
+    @androidx.media3.common.util.UnstableApi
+    @Config(qualifiers = "w960dp-h540dp-land")
+    fun coreScreenReturnsToCatalogueWhenPlaybackUnavailable() {
+        val core = mockk<HomeMediaApi>()
+        val release = CoreRelease("hm_" + "a".repeat(48), "fixture", "Fixture", "Open example release", 1000000, null)
+        coEvery { core.search("Open example", "all") } returns CoreCatalogue(
+            "answered",
+            listOf(CoreCatalogueGroup(CoreIdentity("movie", 42, "Open example", 2020), listOf(release))),
+            emptyList(), emptyList(), 600,
+        )
+        coEvery { core.openStream(release.releaseRef) } throws HomeMediaHttpException(503)
+        composeTestRule.setContent {
+            WholphinTheme {
+                CoreMediaScreen(core, createPlayer = { error("Player must not be created") })
+            }
+        }
+        composeTestRule.onNodeWithTag("core_catalog_query").performTextInput("Open example")
+        composeTestRule.onNodeWithText("Найти").requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Open example (2020) · 1 раздач").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("core_group_0").requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.onNodeWithTag("core_release_0").requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.onNodeWithText("Смотреть онлайн").requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Потоковый сервис пока недоступен.").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("core_catalog_query").assertIsDisplayed()
+        coVerify(exactly = 1) { core.openStream(release.releaseRef) }
     }
 }
