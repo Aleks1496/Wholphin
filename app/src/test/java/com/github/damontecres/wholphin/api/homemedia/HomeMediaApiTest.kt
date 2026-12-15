@@ -5,6 +5,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import okio.Buffer
+import okhttp3.Request
+import java.io.IOException
 
 class HomeMediaApiTest {
     @Test
@@ -106,5 +108,47 @@ class HomeMediaApiTest {
     fun refusesUnselectedFileId() {
         HomeMediaApi("https://core.example.invalid", "fixture-token")
             .selectRequest("hs_" + "a".repeat(48), 0)
+    }
+
+    @Test
+    fun mediaAuthorizationPreservesRangeAndKeepsTokenOutOfUrl() {
+        val api = HomeMediaApi("https://core.example.invalid", "fixture-token")
+        val session = "hs_" + "b".repeat(48)
+        val url = api.mediaUrl(session)
+        assertEquals("/api/home-media/streams/$session/media", url.encodedPath)
+        assertNull(url.query)
+        val request = Request.Builder().url(url)
+            .header("Range", "bytes=1048576-2097151")
+            .header("Cookie", "unrelated=secret")
+            .build()
+        val authorized = api.authorizeMediaRequest(session, request)
+        assertEquals("bytes=1048576-2097151", authorized.header("Range"))
+        assertEquals("Bearer fixture-token", authorized.header("Authorization"))
+        assertEquals("identity", authorized.header("Accept-Encoding"))
+        assertNull(authorized.header("Cookie"))
+        assertNull(request.header("Authorization"))
+        assertTrue(!authorized.url.toString().contains("fixture-token"))
+    }
+
+    @Test(expected = IOException::class)
+    fun mediaRejectsForeignOrigin() {
+        val api = HomeMediaApi("https://core.example.invalid", "fixture-token")
+        api.authorizeMediaRequest("hs_" + "b".repeat(48),
+            Request.Builder().url("https://other.example.invalid/video").build())
+    }
+
+    @Test(expected = IOException::class)
+    fun mediaRejectsDifferentSession() {
+        val api = HomeMediaApi("https://core.example.invalid", "fixture-token")
+        api.authorizeMediaRequest("hs_" + "b".repeat(48),
+            Request.Builder().url(api.mediaUrl("hs_" + "a".repeat(48))).build())
+    }
+
+    @Test(expected = IOException::class)
+    fun mediaRejectsQueryParameter() {
+        val api = HomeMediaApi("https://core.example.invalid", "fixture-token")
+        val session = "hs_" + "b".repeat(48)
+        val url = api.mediaUrl(session).newBuilder().addQueryParameter("token", "untrusted").build()
+        api.authorizeMediaRequest(session, Request.Builder().url(url).build())
     }
 }
