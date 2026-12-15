@@ -1,11 +1,16 @@
 package com.github.damontecres.wholphin.api.homemedia
 
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -112,6 +117,56 @@ class HomeMediaApi(
 
     suspend fun closeStream(sessionId: String) =
         execute(streamRequest("DELETE", sessionId), 204) { Unit }
+
+    internal fun mediaUrl(sessionId: String): HttpUrl {
+        require(sessionId.matches(Regex("hs_[0-9a-f]{48}")))
+        return base.newBuilder()
+            .addPathSegments("api/home-media/streams")
+            .addPathSegment(sessionId)
+            .addPathSegment("media")
+            .build()
+    }
+
+    // Only the exact session media endpoint may receive the credential.
+    // Keep Range and other Media3 transport headers intact.
+    internal fun authorizeMediaRequest(sessionId: String, request: Request): Request {
+        if (request.url != mediaUrl(sessionId) ||
+            request.method !in setOf("GET", "HEAD") || request.body != null
+        ) {
+            throw IOException("Unexpected Core media request")
+        }
+        return request.newBuilder()
+            .removeHeader("Cookie")
+            .removeHeader("Proxy-Authorization")
+            .header("Authorization", "Bearer $sessionToken")
+            .header("Accept-Encoding", "identity")
+            .build()
+    }
+
+    /**
+     * Create only after selectFile succeeds. The MediaItem contains no
+     * credential; a dedicated HTTP client supplies it for every range read.
+     * Control requests retain their finite deadline, but a long movie must
+     * not be cut off by a total HTTP call timeout.
+     */
+    @UnstableApi
+    fun mediaSource(sessionId: String): ProgressiveMediaSource {
+        val url = mediaUrl(sessionId)
+        val mediaClient = OkHttpClient.Builder()
+            .proxy(Proxy.NO_PROXY)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(110, TimeUnit.SECONDS)
+            .callTimeout(0, TimeUnit.SECONDS)
+            .addInterceptor { chain ->
+                chain.proceed(authorizeMediaRequest(sessionId, chain.request()))
+            }
+            .build()
+        return ProgressiveMediaSource.Factory(OkHttpDataSource.Factory(mediaClient))
+            .createMediaSource(MediaItem.fromUri(url.toString()))
+    }
 
     private inline fun <reified T> jsonBody(value: T): RequestBody =
         wireJson.encodeToString(value).toRequestBody("application/json".toMediaType())
