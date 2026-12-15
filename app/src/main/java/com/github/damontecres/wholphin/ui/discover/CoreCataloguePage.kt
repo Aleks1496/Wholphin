@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -123,7 +124,7 @@ private fun CoreCatalogueSession(
 
     Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Поиск фильмов и сериалов", style = MaterialTheme.typography.headlineSmall)
-        EditTextBox(state = query, enabled = !busy, modifier = Modifier.fillMaxWidth())
+        EditTextBox(state = query, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("core_catalog_query"))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(modifier = Modifier.focusRequester(searchFocus), enabled = !busy, onClick = { search() }) {
                 Text("Найти")
