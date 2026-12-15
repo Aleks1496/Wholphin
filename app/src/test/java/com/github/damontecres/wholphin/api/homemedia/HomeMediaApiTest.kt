@@ -235,4 +235,61 @@ class HomeMediaApiTest {
             assertEquals(listOf("heartbeat", "release", "close"), events)
         }
     }
+
+    private fun progressFixture() = CoreProgress(
+        fileId = 2,
+        key = "a".repeat(64),
+        fileName = "fixture.mkv",
+        positionMs = 20_000,
+        durationMs = 90_000,
+        completed = false,
+        revision = 7uL,
+        updatedAt = "2026-12-15T00:00:00Z",
+    )
+
+    @Test
+    fun trackerResumesAndSerializesRewindWithAcknowledgedRevision() = runTest {
+        val initial = progressFixture()
+        val revisions = mutableListOf<ULong>()
+        val tracker = CoreProgressTracker(initial) { position, duration, completed, revision ->
+            revisions += revision
+            initial.copy(positionMs = position, durationMs = duration,
+                completed = completed, revision = revision + 1uL)
+        }
+        assertEquals(20_000L, tracker.resumePositionMs)
+        tracker.record(20_000, 90_000, false)
+        tracker.record(5_000, 90_000, false)
+        tracker.record(5_000, 90_000, false)
+        tracker.record(90_000, 90_000, true)
+        assertEquals(listOf(7uL, 8uL), revisions)
+    }
+
+    @Test
+    fun trackerDoesNotReplayUncertainWrite() = runTest {
+        var attempts = 0
+        val tracker = CoreProgressTracker(progressFixture()) { _, _, _, _ ->
+            attempts++
+            throw IOException("fixture")
+        }
+        try {
+            tracker.record(30_000, 90_000, false)
+            throw AssertionError("Expected failed write")
+        } catch (_: IOException) {
+            tracker.record(40_000, 90_000, false)
+        }
+        assertEquals(1, attempts)
+    }
+
+    @Test
+    fun completedPlaybackRestartsAndUnknownDurationDoesNotWrite() = runTest {
+        var attempts = 0
+        val initial = progressFixture().copy(completed = true)
+        val tracker = CoreProgressTracker(initial) { _, _, _, _ ->
+            attempts++
+            initial
+        }
+        assertEquals(0L, tracker.resumePositionMs)
+        tracker.record(0, -1, false)
+        assertEquals(0, attempts)
+    }
 }
