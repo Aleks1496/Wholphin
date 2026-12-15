@@ -27,6 +27,14 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.test.core.app.ApplicationProvider
+import com.github.damontecres.wholphin.api.homemedia.CoreCatalogue
+import com.github.damontecres.wholphin.api.homemedia.CoreCatalogueGroup
+import com.github.damontecres.wholphin.api.homemedia.CoreIdentity
+import com.github.damontecres.wholphin.api.homemedia.CoreRelease
+import com.github.damontecres.wholphin.api.homemedia.CorePlaybackFile
+import com.github.damontecres.wholphin.api.homemedia.HomeMediaApi
+import com.github.damontecres.wholphin.ui.discover.CoreCataloguePage
+import com.github.damontecres.wholphin.ui.discover.CoreFilePicker
 import com.github.damontecres.wholphin.api.mediarium.MediariumAddResult
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
 import com.github.damontecres.wholphin.api.mediarium.MediariumGroupedCatalog
@@ -600,4 +608,47 @@ class BasicUiTests {
         coVerify(exactly = 0) { catalog.grab(any(), any(), any(), any(), any()) }
     }
 
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land")
+    fun coreCatalogueRequiresExplicitWatchConfirmation() {
+        val core = mockk<HomeMediaApi>()
+        val release = CoreRelease("hm_" + "a".repeat(48), "fixture", "Fixture", "Open example release", 1000000, null)
+        coEvery { core.search("Open example", "all") } returns CoreCatalogue(
+            "answered",
+            listOf(CoreCatalogueGroup(CoreIdentity("movie", 42, "Open example", 2020), listOf(release))),
+            emptyList(), emptyList(), 600,
+        )
+        var watched: CoreRelease? = null
+        composeTestRule.setContent {
+            WholphinTheme { CoreCataloguePage(core, { watched = it }, Modifier.fillMaxSize()) }
+        }
+        composeTestRule.onNodeWithTag("core_catalog_query").performTextInput("Open example")
+        composeTestRule.onNodeWithText("Найти").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Open example (2020) · 1 раздач").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("Open example (2020) · 1 раздач").performClick()
+        composeTestRule.onNodeWithText("Open example release").performClick()
+        composeTestRule.onNodeWithText("Смотреть онлайн").assertIsDisplayed()
+        Assert.assertNull(watched)
+        composeTestRule.onNodeWithText("Смотреть онлайн").performClick()
+        composeTestRule.runOnIdle { Assert.assertEquals(release, watched) }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-land")
+    fun coreFilePickerReturnsExactServerFileId() {
+        var selected: Int? = null
+        composeTestRule.setContent {
+            WholphinTheme {
+                CoreFilePicker(
+                    listOf(CorePlaybackFile(2, "Episode 1.mkv", 1000000), CorePlaybackFile(7, "Episode 2.mkv", 2000000)),
+                    { selected = it }, Modifier.fillMaxSize(),
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Episode 2.mkv", substring = true).performClick()
+        composeTestRule.runOnIdle { Assert.assertEquals(7, selected) }
+    }
 }
