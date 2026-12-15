@@ -1,0 +1,104 @@
+package com.github.damontecres.wholphin.api.homemedia
+
+import android.os.Looper
+import android.os.SystemClock
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
+
+/**
+ * Isolated playback controller for a dedicated Wholphin ExoPlayer.
+ * The future screen supplies the file picker and a newly created player;
+ * this controller owns release of that player. Cancel the enclosing job
+ * to exit playback. Never share the player with an active Jellyfin screen.
+ */
+@UnstableApi
+class CorePlaybackController(private val api: HomeMediaApi) {
+    suspend fun play(
+        releaseRef: String,
+        chooseFile: suspend (List<CorePlaybackFile>) -> Int,
+        createPlayer: suspend () -> ExoPlayer,
+        onHistoryWarning: () -> Unit,
+    ) = withContext(Dispatchers.Main.immediate) {
+        val session = api.openStream(releaseRef)
+        api.duringPlayback(session.id) {
+            val state = api.streamState(session.id)
+            if (state.state != "ready" || state.files.isEmpty()) {
+                throw IOException("Core stream has no playable files")
+            }
+            val fileId = chooseFile(state.files)
+            require(state.files.any { it.id == fileId })
+            api.selectFile(session.id, fileId)
+            val previous = api.progress(session.id)
+            if (previous.fileId != fileId) throw IOException("Unexpected Core progress file")
+            val tracker = CoreProgressTracker(previous) { position, duration, completed, revision ->
+                api.saveProgress(session.id, fileId, position, duration, completed, revision)
+            }
+            val player = createPlayer()
+            var started = false
+            var ended = false
+            var latest: Snapshot? = null
+            suspend fun persist(snapshot: Snapshot) {
+                try {
+                    val acknowledged = withTimeoutOrNull(15_000L) {
+                        tracker.record(snapshot.position, snapshot.duration, snapshot.completed)
+                        true
+                    }
+                    if (acknowledged != true) onHistoryWarning()
+                } catch (_: IOException) {
+                    // Tracker will not overwrite a newer or uncertain revision.
+                    onHistoryWarning()
+                }
+            }
+
+            try {
+                check(player.applicationLooper == Looper.getMainLooper())
+                player.setMediaSource(api.mediaSource(session.id), tracker.resumePositionMs)
+                player.prepare()
+                player.play()
+                var nextSave = SystemClock.elapsedRealtime() + 30_000L
+                while (true) {
+                    player.playerError?.let { throw it }
+                    if (player.isPlaying) started = true
+                    ended = player.playbackState == Player.STATE_ENDED
+                    if (started || ended) {
+                        latest = snapshot(player, ended)
+                    }
+                    if (ended) break
+                    val now = SystemClock.elapsedRealtime()
+                    if (now >= nextSave) {
+                        latest?.let { persist(it) }
+                        nextSave = SystemClock.elapsedRealtime() + 30_000L
+                    }
+                    delay(1_000L)
+                }
+            } finally {
+                // Capture before releasing the player. A cancelled save is
+                // treated as uncertain by the tracker and cannot be replayed.
+                try {
+                    if (started || ended) latest = snapshot(player, ended) ?: latest
+                } finally {
+                    player.release()
+                }
+                latest?.let { final ->
+                    withContext(NonCancellable) { persist(final) }
+                }
+            }
+        }
+    }
+
+    private fun snapshot(player: Player, completed: Boolean): Snapshot? {
+        val duration = player.duration
+        val position = player.currentPosition
+        if (duration !in 1..604800000L || position !in 0..duration) return null
+        return Snapshot(position, duration, completed)
+    }
+
+    private data class Snapshot(val position: Long, val duration: Long, val completed: Boolean)
+}
