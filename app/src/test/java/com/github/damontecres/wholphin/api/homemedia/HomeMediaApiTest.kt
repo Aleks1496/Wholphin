@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import okio.Buffer
+import com.github.damontecres.wholphin.ui.discover.coreReferenceExpired
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.launch
@@ -291,5 +292,13 @@ class HomeMediaApiTest {
         assertEquals(0L, tracker.resumePositionMs)
         tracker.record(0, -1, false)
         assertEquals(0, attempts)
+    }
+
+    @Test
+    fun catalogueReferenceExpiryUsesMonotonicSearchStart() {
+        assertTrue(!coreReferenceExpired(1_000L, 600_999L, 600))
+        assertTrue(coreReferenceExpired(1_000L, 601_000L, 600))
+        assertTrue(coreReferenceExpired(1_000L, 999L, 600))
+        assertTrue(coreReferenceExpired(1_000L, 1_000L, 0))
     }
 }
