@@ -261,8 +261,8 @@ class HomeMediaApi(
             })
         }
 
-    private companion object {
-        const val MAX_RESPONSE_BYTES = 8L * 1024 * 1024
+    companion object {
+        private const val MAX_RESPONSE_BYTES = 8L * 1024 * 1024
 
         /** Reuse the current Jellyfin TLS origin, never a separate address supplied by discovery.
          * The server reverse proxy must expose /api/home-media on that exact origin.
