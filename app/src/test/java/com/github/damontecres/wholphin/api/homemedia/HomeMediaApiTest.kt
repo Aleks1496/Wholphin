@@ -15,6 +15,23 @@ import java.io.IOException
 
 class HomeMediaApiTest {
     @Test
+    fun currentJellyfinSessionUsesOnlyItsExactTlsOrigin() {
+        val token = "fixture-session-token-123"
+        val api = requireNotNull(HomeMediaApi.fromJellyfinSession("https://jellyfin.example.invalid:8443/", token))
+        val request = api.searchRequest("Fixture", "movie")
+        assertEquals("https://jellyfin.example.invalid:8443/api/home-media/catalogue/search", request.url.toString())
+        assertEquals("Bearer $token", request.header("Authorization"))
+        for (invalid in listOf(
+            "http://jellyfin.example.invalid/",
+            "https://jellyfin.example.invalid/jellyfin/",
+            "https://user:pass@jellyfin.example.invalid/",
+            "https://jellyfin.example.invalid/?other=1",
+            "https://jellyfin.example.invalid/#fragment",
+        )) assertNull(HomeMediaApi.fromJellyfinSession(invalid, token))
+        assertNull(HomeMediaApi.fromJellyfinSession("https://jellyfin.example.invalid/", "short"))
+    }
+
+    @Test
     fun searchUsesFixedTlsRouteAndBearerHeader() {
         val api = HomeMediaApi("https://core.example.invalid", "fixture-token")
         val request = api.searchRequest("  Маша и Медведь  ", "tv")

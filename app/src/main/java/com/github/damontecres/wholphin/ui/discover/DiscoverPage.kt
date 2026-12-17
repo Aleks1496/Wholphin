@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.ui.discover
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -12,6 +13,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import com.github.damontecres.wholphin.api.homemedia.HomeMediaApi
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.tv.material3.Text
@@ -36,6 +41,17 @@ fun DiscoverPage(
     }
 
     val session = active.user.accessToken.orEmpty()
+    val coreApi = remember(active.server.url, session) {
+        HomeMediaApi.fromJellyfinSession(active.server.url, session)
+    }
+    // Explicit entry on the candidate branch. Existing HTTP household
+    // sessions continue to use their existing catalogue; never downgrade Core.
+    if (coreApi != null) {
+        key(active.server.id, active.user.id, coreApi) {
+            CoreCandidateEntry(coreApi, modifier)
+        }
+        return
+    }
     val api = remember(active.server.url, session) {
         MediariumApi.fromHomeMediaSession(active.server.url, session)
     }
@@ -82,6 +98,30 @@ fun DiscoverPage(
                     Button(onClick = { revision++ }) { Text("Повторить") }
                 }
             }
+        }
+    }
+}
+
+/** Keep the candidate opt-in. The nested playback handler cancels the
+ * player/session before the outer back handler returns to this entry.
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+@Composable
+private fun CoreCandidateEntry(api: HomeMediaApi, modifier: Modifier) {
+    var opened by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    BackHandler(enabled = opened) { opened = false }
+    if (opened) {
+        CoreMediaScreen(
+            api = api,
+            createPlayer = { ExoPlayer.Builder(context.applicationContext).build() },
+            modifier = modifier,
+        )
+    } else {
+        Column(modifier.fillMaxSize().padding(24.dp)) {
+            Text("Новый потоковый каталог")
+            Text("Пробный режим: используется текущий профиль Jellyfin.")
+            Button(onClick = { opened = true }) { Text("Открыть каталог") }
         }
     }
 }

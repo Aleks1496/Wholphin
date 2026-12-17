@@ -263,6 +263,18 @@ class HomeMediaApi(
 
     private companion object {
         const val MAX_RESPONSE_BYTES = 8L * 1024 * 1024
+
+        /** Reuse the current Jellyfin TLS origin, never a separate address supplied by discovery.
+         * The server reverse proxy must expose /api/home-media on that exact origin.
+         */
+        fun fromJellyfinSession(serverUrl: String, session: String): HomeMediaApi? {
+            val url = serverUrl.trim().toHttpUrlOrNull() ?: return null
+            if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() ||
+                url.query != null || url.fragment != null || url.encodedPath != "/") return null
+            if (!Regex("[A-Za-z0-9._~-]{16,512}").matches(session)) return null
+            return HomeMediaApi(url.toString(), session)
+        }
+
     }
 }
 
