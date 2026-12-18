@@ -24,18 +24,21 @@ import java.net.Proxy
 import java.util.concurrent.TimeUnit
 
 /**
- * Independent Core catalogue transport. Not wired to the production UI.
- * The origin is provided by trusted deployment configuration, never a search
- * result or user-entered URL. Only a TLS reverse proxy may receive user tokens.
+ * Core catalogue transport. The origin is provided by trusted deployment
+ * configuration, never by discovery or a search result. HTTP is permitted only
+ * for the published home LAN endpoint of the existing Jellyfin profile.
  */
-class HomeMediaApi(
+class HomeMediaApi private constructor(
     origin: String,
     private val sessionToken: String,
+    allowHomeLan: Boolean,
 ) {
+    constructor(origin: String, sessionToken: String) : this(origin, sessionToken, false)
+
     private val base = requireNotNull(origin.toHttpUrlOrNull()).also {
-        require(it.isHttps && it.username.isEmpty() && it.password.isEmpty() &&
+        require((it.isHttps || (allowHomeLan && it.toString() == HOME_MEDIA_LAN_CORE)) && it.username.isEmpty() && it.password.isEmpty() &&
             it.query == null && it.fragment == null && it.encodedPath == "/") {
-            "Core requires a trusted HTTPS origin"
+            "Core requires a trusted deployment origin"
         }
     }
 
@@ -264,15 +267,22 @@ class HomeMediaApi(
     companion object {
         private const val MAX_RESPONSE_BYTES = 8L * 1024 * 1024
 
-        /** Reuse the current Jellyfin TLS origin, never a separate address supplied by discovery.
-         * The server reverse proxy must expose /api/home-media on that exact origin.
+        private const val HOME_MEDIA_LAN_JELLYFIN = "http://10.4.222.127:8096/"
+        private const val HOME_MEDIA_LAN_CORE = "http://10.4.222.127:8097/"
+
+        /** Reuse the already saved Jellyfin session. Only the existing fixed home
+         * profile permits local HTTP; other cleartext origins cannot receive a token.
          */
         fun fromJellyfinSession(serverUrl: String, session: String): HomeMediaApi? {
             val url = serverUrl.trim().toHttpUrlOrNull() ?: return null
-            if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() ||
+            if (url.username.isNotEmpty() || url.password.isNotEmpty() ||
                 url.query != null || url.fragment != null || url.encodedPath != "/") return null
             if (!Regex("[A-Za-z0-9._~-]{16,512}").matches(session)) return null
-            return HomeMediaApi(url.toString(), session)
+            return when {
+                url.toString() == HOME_MEDIA_LAN_JELLYFIN -> HomeMediaApi(HOME_MEDIA_LAN_CORE, session, true)
+                url.isHttps -> HomeMediaApi(url.toString(), session)
+                else -> null
+            }
         }
 
     }

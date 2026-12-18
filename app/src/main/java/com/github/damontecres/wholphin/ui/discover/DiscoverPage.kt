@@ -44,8 +44,8 @@ fun DiscoverPage(
     val coreApi = remember(active.server.url, session) {
         HomeMediaApi.fromJellyfinSession(active.server.url, session)
     }
-    // Explicit entry on the candidate branch. Existing HTTP household
-    // sessions continue to use their existing catalogue; never downgrade Core.
+    // Use the same saved Jellyfin session; the fixed home HTTP profile
+    // derives its Core endpoint without a second login or settings.
     if (coreApi != null) {
         key(active.server.id, active.user.id, coreApi) {
             CoreCandidateEntry(coreApi, modifier)

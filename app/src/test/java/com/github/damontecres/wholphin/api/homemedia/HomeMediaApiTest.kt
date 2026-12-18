@@ -32,6 +32,33 @@ class HomeMediaApiTest {
     }
 
     @Test
+    fun savedHomeJellyfinProfileAutomaticallyUsesOnlyFixedLanCore() {
+        val token = "fixture-session-token-123"
+        val api = requireNotNull(HomeMediaApi.fromJellyfinSession("http://10.4.222.127:8096", token))
+        val req = api.searchRequest("Fixture", "movie")
+        assertEquals("http://10.4.222.127:8097/api/home-media/catalogue/search", req.url.toString())
+        assertEquals("Bearer $token", req.header("Authorization"))
+        val session = "hs_" + "b".repeat(48)
+        val media = api.mediaUrl(session)
+        assertEquals("http://10.4.222.127:8097/api/home-media/streams/$session/media", media.toString())
+        val range = api.authorizeMediaRequest(session, Request.Builder().url(media).header("Range", "bytes=2-5").build())
+        assertEquals("Bearer $token", range.header("Authorization"))
+        assertEquals("bytes=2-5", range.header("Range"))
+        for (invalid in listOf(
+            "http://10.4.222.128:8096/", "http://10.4.222.127:8097/",
+            "http://10.4.222.127:8096/jellyfin/", "http://10.4.222.127:8096/?x=1",
+            "http://user:pass@10.4.222.127:8096/", "http://193.47.33.48:8096/",
+            "http://media.moyakoptilnya.ru:8096/"
+        )) assertNull(HomeMediaApi.fromJellyfinSession(invalid, token))
+        assertNull(HomeMediaApi.fromJellyfinSession("http://10.4.222.127:8096/", "short"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun directConstructorCannotBypassExistingProfile() {
+        HomeMediaApi("http://10.4.222.127:8097/", "fixture-token")
+    }
+
+    @Test
     fun searchUsesFixedTlsRouteAndBearerHeader() {
         val api = HomeMediaApi("https://core.example.invalid", "fixture-token")
         val request = api.searchRequest("  Маша и Медведь  ", "tv")
