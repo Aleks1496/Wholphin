@@ -15,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import com.github.damontecres.wholphin.api.homemedia.HomeMediaApi
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -23,6 +22,7 @@ import androidx.tv.material3.Text
 import com.github.damontecres.wholphin.api.mediarium.MediariumApi
 import com.github.damontecres.wholphin.api.mediarium.MediariumHttpException
 import com.github.damontecres.wholphin.preferences.UserPreferences
+import com.github.damontecres.wholphin.services.createCoreExoPlayer
 import com.github.damontecres.wholphin.ui.components.Button
 import com.github.damontecres.wholphin.ui.components.ErrorMessage
 import kotlinx.coroutines.CancellationException
@@ -48,7 +48,7 @@ fun DiscoverPage(
     // derives its Core endpoint without a second login or settings.
     if (coreApi != null) {
         key(active.server.id, active.user.id, coreApi) {
-            CoreCandidateEntry(coreApi, modifier)
+            CoreCandidateEntry(coreApi, preferences, modifier)
         }
         return
     }
@@ -107,14 +107,14 @@ fun DiscoverPage(
  */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun CoreCandidateEntry(api: HomeMediaApi, modifier: Modifier) {
+private fun CoreCandidateEntry(api: HomeMediaApi, preferences: UserPreferences, modifier: Modifier) {
     var opened by remember { mutableStateOf(false) }
     val context = LocalContext.current
     BackHandler(enabled = opened) { opened = false }
     if (opened) {
         CoreMediaScreen(
             api = api,
-            createPlayer = { ExoPlayer.Builder(context.applicationContext).build() },
+            createPlayer = { createCoreExoPlayer(context.applicationContext, preferences.appPreferences) },
             modifier = modifier,
         )
     } else {

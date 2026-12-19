@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioOffloadSupport
 import androidx.media3.exoplayer.audio.AudioSink
@@ -16,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @OptIn(UnstableApi::class)
@@ -71,4 +73,27 @@ class PcmOnlyAudioSinkTest {
         assertEquals(original.playbackPreferences.playerBackend, enabled.playbackPreferences.playerBackend)
         assertFalse(preference.getter(preference.setter(enabled, false)))
     }
+    @Test
+    fun corePlayerRestoresSavedPcmAudioAndDisablesOffloadAndTunneling() {
+        val context = RuntimeEnvironment.getApplication()
+        val original = AppPreferences.getDefaultInstance()
+        val enabled = AppPreference.ForcePcmAudio.setter(original, true)
+        val output = videoAudioOutput(enabled)
+        assertTrue(output.forcePcmAudio)
+        assertTrue(output.disableAudioOffload)
+        assertEquals(false, output.tunneling)
+        val sink = coreVideoRenderers(context, enabled).buildAudioSink(context, false, false)
+        assertTrue(sink is PcmOnlyAudioSink)
+        val ac3 = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AC3).build()
+        assertFalse(requireNotNull(sink).supportsFormat(ac3))
+        val selector = playbackTrackSelector(context, output.tunneling, output.disableAudioOffload)
+        assertFalse(selector.parameters.tunnelingEnabled)
+        assertEquals(
+            AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED,
+            selector.parameters.audioOffloadPreferences.audioOffloadMode,
+        )
+        assertFalse(videoAudioOutput(original).forcePcmAudio)
+        assertFalse(coreVideoRenderers(context, original).buildAudioSink(context, false, false) is PcmOnlyAudioSink)
+    }
+
 }

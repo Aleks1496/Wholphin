@@ -33,8 +33,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Lab-only host. The production navigation still uses the established catalogue.
- * The caller supplies a dedicated ExoPlayer and a trusted Core API session.
+/** The caller supplies a dedicated ExoPlayer and a trusted Core API session.
+ * Playback uses a full-display window, independent of the catalogue navigation.
  */
 @UnstableApi
 @Composable
@@ -149,30 +149,34 @@ private fun CoreMediaSession(
             val pending = choice
             when {
                 current != null -> {
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { context ->
-                            PlayerView(context).apply {
-                                useController = true
-                                setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
-                                isFocusable = true
-                                binding.view = this
-                                this.player = current
-                                requestFocus()
-                            }
-                        },
-                        update = { view ->
-                            binding.view = view
-                            view.player = current
-                        },
-                        onReset = null,
-                        onRelease = { view ->
-                            view.player = null
-                            if (binding.view === view) binding.view = null
-                        },
-                    )
-                    if (historyWarning) {
-                        Text("Позиция просмотра не сохранена.", Modifier.align(Alignment.TopCenter).padding(12.dp))
+                    CoreFullscreenDialog(onDismissRequest = ::stop) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { context ->
+                                PlayerView(context).apply {
+                                    useController = true
+                                    setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+                                    isFocusable = true
+                                    binding.view = this
+                                    this.player = current
+                                    isFocusableInTouchMode = true
+                                    requestFocus()
+                                    post { if (isAttachedToWindow) requestFocus() }
+                                }
+                            },
+                            update = { view ->
+                                binding.view = view
+                                view.player = current
+                            },
+                            onReset = null,
+                            onRelease = { view ->
+                                view.player = null
+                                if (binding.view === view) binding.view = null
+                            },
+                        )
+                        if (historyWarning) {
+                            Text("Позиция просмотра не сохранена.", Modifier.align(Alignment.TopCenter).padding(12.dp))
+                        }
                     }
                 }
                 pending != null && !stopping -> CoreFilePicker(

@@ -80,6 +80,7 @@ class PlayerFactory
             appPreferences: AppPreferences,
         ): PlayerCreation {
             val prefs = appPreferences.playbackPreferences
+            val audioOutput = videoAudioOutput(appPreferences)
             withContext(WholphinDispatchers.Main) {
                 if (currentPlayer?.isReleased == false) {
                     Timber.w("Player was not released before trying to create a new one!")
@@ -138,7 +139,7 @@ class PlayerFactory
                                 decodeAv1,
                                 preferDolbyVision,
                                 convertDolbyVisionProfile7,
-                                forcePcmAudio = prefs.forcePcmAudio,
+                                forcePcmAudio = audioOutput.forcePcmAudio,
                             ).setEnableDecoderFallback(true)
                                 .setExtensionRendererMode(rendererMode)
 
@@ -167,14 +168,10 @@ class PlayerFactory
                                     extractorsFactory.forDolbyVision(),
                                 )
                             }
-                        val disableAudioOffload =
-                            prefs.forcePcmAudio || (appPreferences.experimentalPreferences.get { disableAudioOffload } ?: false)
-                        val tunneling =
-                            if (prefs.forcePcmAudio) false else appPreferences.experimentalPreferences.get { videoTunnelingEnabled }
                         val trackSelector =
                             createTrackSelector(
-                                tunneling = tunneling,
-                                disableAudioOffload = disableAudioOffload,
+                                tunneling = audioOutput.tunneling,
+                                disableAudioOffload = audioOutput.disableAudioOffload,
                             )
 
                         ExoPlayer
@@ -254,25 +251,7 @@ class PlayerFactory
         private fun createTrackSelector(
             tunneling: Boolean? = null,
             disableAudioOffload: Boolean = false,
-        ) = DefaultTrackSelector(context).apply {
-            val offloadMode =
-                if (disableAudioOffload) {
-                    AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
-                } else {
-                    AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
-                }
-            setParameters(
-                buildUponParameters()
-                    .apply {
-                        tunneling?.let { setTunnelingEnabled(tunneling) }
-                    }.setAudioOffloadPreferences(
-                        AudioOffloadPreferences
-                            .Builder()
-                            .setAudioOffloadMode(offloadMode)
-                            .build(),
-                    ),
-            )
-        }
+        ) = playbackTrackSelector(context, tunneling, disableAudioOffload)
 
         fun createMediaSession(player: Player) =
             MediaSession
@@ -280,6 +259,83 @@ class PlayerFactory
                 .setCallback(TrustAllControllersCallback)
                 .build()
     }
+
+/** Shared audio routing for Jellyfin video and the independent Core stream. */
+internal data class VideoAudioOutput(
+    val forcePcmAudio: Boolean,
+    val disableAudioOffload: Boolean,
+    val tunneling: Boolean?,
+)
+
+internal fun videoAudioOutput(appPreferences: AppPreferences): VideoAudioOutput {
+    val pcm = appPreferences.playbackPreferences.forcePcmAudio
+    return VideoAudioOutput(
+        forcePcmAudio = pcm,
+        disableAudioOffload = pcm || (appPreferences.experimentalPreferences.get { disableAudioOffload } ?: false),
+        tunneling = if (pcm) false else appPreferences.experimentalPreferences.get { videoTunnelingEnabled },
+    )
+}
+
+internal fun playbackTrackSelector(
+    context: Context,
+    tunneling: Boolean? = null,
+    disableAudioOffload: Boolean = false,
+) = DefaultTrackSelector(context).apply {
+    val offloadMode =
+        if (disableAudioOffload) {
+            AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+        } else {
+            AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED
+        }
+    setParameters(
+        buildUponParameters()
+            .apply { tunneling?.let { setTunnelingEnabled(it) } }
+            .setAudioOffloadPreferences(
+                AudioOffloadPreferences.Builder().setAudioOffloadMode(offloadMode).build(),
+            ),
+    )
+}
+
+internal fun coreVideoRenderers(context: Context, appPreferences: AppPreferences): WholphinRenderersFactory {
+    val prefs = appPreferences.playbackPreferences
+    val rendererMode =
+        when (prefs.overrides.mediaExtensionsEnabled) {
+            MediaExtensionStatus.MES_PREFERRED -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+            MediaExtensionStatus.MES_DISABLED -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+            else -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+        }
+    return WholphinRenderersFactory(
+        context = context,
+        av1Enabled = prefs.overrides.decodeAv1,
+        forcePcmAudio = videoAudioOutput(appPreferences).forcePcmAudio,
+    ).apply {
+        setEnableDecoderFallback(true)
+        setExtensionRendererMode(rendererMode)
+    }
+}
+
+/**
+ * The Core controller owns this player and its authenticated MediaSource.
+ * Reuse the normal video audio preferences without sharing or releasing
+ * the independently managed Jellyfin player.
+ */
+internal fun createCoreExoPlayer(context: Context, appPreferences: AppPreferences): ExoPlayer {
+    val audio = videoAudioOutput(appPreferences)
+    val appContext = context.applicationContext
+    return ExoPlayer.Builder(appContext)
+        .setRenderersFactory(coreVideoRenderers(appContext, appPreferences))
+        .setTrackSelector(playbackTrackSelector(appContext, audio.tunneling, audio.disableAudioOffload))
+        .build()
+        .apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .setUsage(C.USAGE_MEDIA)
+                    .build(),
+                true,
+            )
+        }
+}
 
 /**
  * Since media3 1.11, untrusted controllers (e.g. Google Home's Cast bridge, `com.google.android.apps.mediashell`)
