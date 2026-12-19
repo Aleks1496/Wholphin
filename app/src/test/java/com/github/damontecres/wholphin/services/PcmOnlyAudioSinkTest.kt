@@ -1,5 +1,6 @@
 package com.github.damontecres.wholphin.services
 
+import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -82,7 +83,15 @@ class PcmOnlyAudioSinkTest {
         assertTrue(output.forcePcmAudio)
         assertTrue(output.disableAudioOffload)
         assertEquals(false, output.tunneling)
-        val sink = coreVideoRenderers(context, enabled).buildAudioSink(context, false, false)
+        // Media3 declares buildAudioSink protected. Exercise the exact Core
+        // renderer instance without widening production method visibility.
+        val buildAudioSink = WholphinRenderersFactory::class.java.getDeclaredMethod(
+            "buildAudioSink",
+            Context::class.java,
+            Boolean::class.javaPrimitiveType!!,
+            Boolean::class.javaPrimitiveType!!,
+        ).apply { isAccessible = true }
+        val sink = buildAudioSink.invoke(coreVideoRenderers(context, enabled), context, false, false) as? AudioSink
         assertTrue(sink is PcmOnlyAudioSink)
         val ac3 = Format.Builder().setSampleMimeType(MimeTypes.AUDIO_AC3).build()
         assertFalse(requireNotNull(sink).supportsFormat(ac3))
@@ -93,7 +102,7 @@ class PcmOnlyAudioSinkTest {
             selector.parameters.audioOffloadPreferences.audioOffloadMode,
         )
         assertFalse(videoAudioOutput(original).forcePcmAudio)
-        assertFalse(coreVideoRenderers(context, original).buildAudioSink(context, false, false) is PcmOnlyAudioSink)
+        assertFalse(buildAudioSink.invoke(coreVideoRenderers(context, original), context, false, false) is PcmOnlyAudioSink)
     }
 
 }
