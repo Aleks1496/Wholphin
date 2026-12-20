@@ -71,6 +71,8 @@ internal fun CoreMediaSession(
     onExit: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val launchExternal = rememberStreamLauncher()
     val controller = remember(api) { CorePlaybackController(api) }
     val binding = remember { PlayerBinding() }
     var catalogueGeneration by remember { mutableStateOf(0) }
@@ -93,7 +95,11 @@ internal fun CoreMediaSession(
         stopping = false
         job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
+                val mode = context.pickStreamPlayer()
                 controller.play(
+                    external = if (mode == StreamPlayer.BUILTIN) null else { url, title, offset ->
+                        launchExternal(mode, url, title, offset)
+                    },
                     releaseRef = release?.releaseRef.orEmpty(),
                     historyKey = resume?.key,
                     chooseFile = { files ->
@@ -107,7 +113,7 @@ internal fun CoreMediaSession(
                         }
                     },
                     createPlayer = createPlayer,
-                    onHistoryWarning = { historyWarning = true },
+                    onHistoryWarning = { historyWarning = true; if (resume != null) error = "Плеер не вернул позицию или её не удалось сохранить." },
                     onPlayerChanged = { next ->
                         // Detach synchronously before controller releases the player.
                         binding.view?.player = next
@@ -116,6 +122,8 @@ internal fun CoreMediaSession(
                 )
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: PlayerUnavailable) {
+                error = "Плеер не найден. Установите его или выберите встроенный в настройках каталога."
             } catch (e: HomeMediaHttpException) {
                 error = when (e.status) {
                     401, 403 -> "Необходимо повторно войти в профиль."

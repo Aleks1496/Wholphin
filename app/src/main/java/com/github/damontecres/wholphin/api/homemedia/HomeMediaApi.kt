@@ -205,6 +205,15 @@ class HomeMediaApi private constructor(
         )
     }
 
+    internal fun localRelay(sessionId: String): LocalVideoRelay {
+        val upstream = client.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
+        return LocalVideoRelay { method, range ->
+            val request = Request.Builder().url(mediaUrl(sessionId)).method(method, null)
+            if (range != null) request.header("Range", range)
+            upstream.newCall(authorizeMediaRequest(sessionId, request.build()))
+        }
+    }
+
     internal fun mediaUrl(sessionId: String): HttpUrl {
         require(sessionId.matches(Regex("hs_[0-9a-f]{48}")))
         return base.newBuilder()

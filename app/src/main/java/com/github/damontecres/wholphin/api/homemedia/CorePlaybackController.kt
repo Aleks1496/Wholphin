@@ -26,10 +26,11 @@ class CorePlaybackController(private val api: HomeMediaApi) {
         createPlayer: suspend () -> ExoPlayer,
         onHistoryWarning: () -> Unit,
         historyKey: String? = null,
+        external: (suspend (String, String, Long) -> ExternalResult)? = null,
         onPlayerChanged: (ExoPlayer?) -> Unit = {},
     ) = withContext(Dispatchers.Main.immediate) {
         val session = if (historyKey == null) api.openStream(releaseRef) else api.resumeStream(historyKey)
-        api.duringPlayback(session.id) {
+        api.duringPlayback(session.id) playback@{
             val state = api.streamState(session.id)
             if (state.state != "ready" || state.files.isEmpty()) {
                 throw IOException("Core stream has no playable files")
@@ -41,6 +42,23 @@ class CorePlaybackController(private val api: HomeMediaApi) {
             if (previous.fileId != fileId || (historyKey != null && previous.key != historyKey)) throw IOException("Unexpected Core progress file")
             val tracker = CoreProgressTracker(previous) { position, duration, completed, revision ->
                 api.saveProgress(session.id, fileId, position, duration, completed, revision)
+            }
+            if (external != null) {
+                val name = state.files.first { it.id == fileId }.name
+                val result = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    api.localRelay(session.id).use { relay ->
+                        kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                            external(relay.url, name, tracker.resumePositionMs)
+                        }
+                    }
+                }
+                val update = result.progress(previous.durationMs)
+                if (update != null) {
+                    try {
+                        tracker.record(update.first, update.second, result.code == 1)
+                    } catch (_: IOException) { onHistoryWarning() }
+                } else if (result.code == 0) onHistoryWarning()
+                return@playback
             }
             val player = createPlayer()
             var started = false

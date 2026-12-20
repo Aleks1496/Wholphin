@@ -120,7 +120,8 @@ private fun CoreCandidateEntry(api: HomeMediaApi, preferences: UserPreferences, 
     } else {
         Column(modifier.fillMaxSize().padding(24.dp)) {
             Text("Новый потоковый каталог")
-            Text("Пробный режим: используется текущий профиль Jellyfin.")
+            Text("Используется текущий профиль Jellyfin.")
+            StreamPlayerSetting()
             Button(onClick = { opened = true }) { Text("Открыть каталог") }
         }
     }
