@@ -73,6 +73,7 @@ internal fun CoreMediaSession(
     val scope = rememberCoroutineScope()
     val controller = remember(api) { CorePlaybackController(api) }
     val binding = remember { PlayerBinding() }
+    var catalogueGeneration by remember { mutableStateOf(0) }
     var active by remember { mutableStateOf(false) }
     var choice by remember { mutableStateOf<FileChoice?>(null) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
@@ -83,6 +84,9 @@ internal fun CoreMediaSession(
 
     fun watch(release: CoreRelease?) {
         if (active) return
+        // An immediate open failure may finish before Compose observes active=true.
+        // Never reuse the previous catalogue's transient release selection.
+        catalogueGeneration++
         active = true
         error = ""
         historyWarning = false
@@ -158,7 +162,9 @@ internal fun CoreMediaSession(
             Column(Modifier.fillMaxSize()) {
                 if (error.isNotEmpty()) Text(error, modifier = Modifier.padding(12.dp))
                 if (historyWarning) Text("Не удалось сохранить позицию просмотра.", modifier = Modifier.padding(12.dp))
-                CoreCataloguePage(api, ::watch, Modifier.weight(1f), onSave = onSave)
+                key(catalogueGeneration) {
+                    CoreCataloguePage(api, ::watch, Modifier.weight(1f), onSave = onSave)
+                }
             }
         } else {
             val current = player
