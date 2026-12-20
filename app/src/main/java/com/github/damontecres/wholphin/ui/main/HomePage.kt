@@ -25,7 +25,7 @@ import com.github.damontecres.wholphin.api.homemedia.RecentVideo
 import com.github.damontecres.wholphin.api.homemedia.latestVideos
 import com.github.damontecres.wholphin.ui.discover.CoreMediaSession
 import com.github.damontecres.wholphin.ui.discover.HomeMediaCatalogViewModel
-import com.github.damontecres.wholphin.ui.discover.ResultCard
+import androidx.compose.foundation.layout.aspectRatio
 import com.github.damontecres.wholphin.services.createCoreExoPlayer
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -255,16 +255,9 @@ fun HomePage(
                 historyCard = { index, mod, clicked ->
                     val record = records.getOrNull(index)
                     if (record != null && api != null) {
-                        val minutes = record.positionMs / 60000
-                        Box(modifier = Modifier.width(310.dp)) {
-                            ResultCard(
-                                api = api, identity = record.catalogue, modifier = mod,
-                                label = record.catalogue?.title ?: "Раздача",
-                                title = record.fileName,
-                                footer = "Продолжить с %d:%02d:%02d".format(minutes / 60, minutes % 60, record.positionMs / 1000 % 60),
-                                tag = "history_$index", restore = false,
-                                onClick = { clicked(); resume = record },
-                            )
+                        HistoryPoster(api, record, mod) {
+                            clicked()
+                            resume = record
                         }
                     }
                 },
@@ -529,7 +522,7 @@ fun HomePageContent(
                                                         }
                                                     }
                                                 if (index >= row.items.size) {
-                                                    historyCard(index - row.items.size, cardModifier.onFocusChanged { onFocus(it.isFocused) }, onClick)
+                                                    historyCard(index - row.items.size, cardModifier.height(viewOptions.heightDp.dp).aspectRatio(2f / 3f).onFocusChanged { onFocus(it.isFocused) }, onClick)
                                                 } else HomePageCardContent(
                                                     index = index,
                                                     item = item,
@@ -833,6 +826,6 @@ private fun ResumeRow(count: Int, card: @Composable (Int, Modifier, () -> Unit) 
     ItemRow(
         title = "Продолжить просмотр", items = List(count) { it },
         onClickItem = { _, _ -> }, onLongClickItem = { _, _ -> },
-        cardContent = { index, _, mod, click, _ -> card(index, mod, click) },
+        cardContent = { index, _, mod, click, _ -> card(index, mod.height(Cards.height2x3).aspectRatio(2f / 3f), click) },
     )
 }

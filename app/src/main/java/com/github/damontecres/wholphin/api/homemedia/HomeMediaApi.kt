@@ -132,13 +132,22 @@ class HomeMediaApi private constructor(
 
     suspend fun poster(id: CoreIdentity): android.graphics.Bitmap? {
         if (id.tmdbId <= 0 || id.kind !in setOf("movie", "tv")) return null
-        val key = "${id.kind}/${id.tmdbId}"
+        return loadPoster("${id.kind}/${id.tmdbId}", PosterRequest(id.kind, id.tmdbId))
+    }
+
+    suspend fun historyPoster(record: RecentVideo): android.graphics.Bitmap? {
+        record.catalogue?.takeIf { it.tmdbId > 0 }?.let { return poster(it) }
+        if (!record.key.matches(Regex("[0-9a-f]{64}"))) return null
+        return loadPoster(record.key, PosterRequest("", 0, record.key))
+    }
+
+    private suspend fun loadPoster(key: String, payload: PosterRequest): android.graphics.Bitmap? {
         val gate = posterLocks[key.hashCode() and 3]
         gate.lock()
         try {
             posters.get(key)?.let { return it }
             val request = catalogueRequest("catalogue/poster")
-                .post(jsonBody(PosterRequest(id.kind, id.tmdbId))).build()
+                .post(jsonBody(payload)).build()
             return execute(request, 200) { raw ->
                 val data = android.util.Base64.decode(wireJson.decodeFromString<PosterResponse>(raw).image, 0)
                 require(data.size <= 262144)
@@ -428,7 +437,7 @@ data class CoreProgress(
 @Serializable
 private data class ResumeRequest(val historyKey: String)
 @Serializable
-private data class PosterRequest(val kind: String, val tmdbId: Long)
+private data class PosterRequest(val kind: String, val tmdbId: Long, val historyKey: String? = null)
 @Serializable
 private data class PosterResponse(val image: String)
 @Serializable
