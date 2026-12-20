@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
@@ -616,6 +617,7 @@ class BasicUiTests {
     fun coreCatalogueRequiresExplicitWatchConfirmation() {
         val core = mockk<HomeMediaApi>()
         val release = CoreRelease("hm_" + "a".repeat(48), "fixture", "Fixture", "Open example release", 1000000, null)
+        coEvery { core.poster(any()) } returns null
         coEvery { core.search("Open example", "all") } returns CoreCatalogue(
             "answered",
             listOf(CoreCatalogueGroup(CoreIdentity("movie", 42, "Open example", 2020), listOf(release))),
@@ -629,9 +631,13 @@ class BasicUiTests {
         composeTestRule.onNodeWithTag("core_catalog_query").performTextInput("Open example")
         composeTestRule.onNodeWithText("Найти").assertIsEnabled().requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            composeTestRule.onAllNodesWithText("Open example (2020) · 1 раздач").fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodesWithTag("core_group_0").fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithTag("core_group_0").requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.onNodeWithTag("core_group_0").assertIsDisplayed()
+            .assertTextContains("Open example")
+            .assertTextContains("2020", substring = true)
+            .assertTextContains("1 раздача")
+            .requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.onNodeWithTag("core_release_0").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.onNodeWithText("Смотреть онлайн").assertIsDisplayed()
         Assert.assertNull(watched)
@@ -664,6 +670,7 @@ class BasicUiTests {
     fun coreScreenReturnsToCatalogueWhenPlaybackUnavailable() {
         val core = mockk<HomeMediaApi>()
         val release = CoreRelease("hm_" + "a".repeat(48), "fixture", "Fixture", "Open example release", 1000000, null)
+        coEvery { core.poster(any()) } returns null
         coEvery { core.search("Open example", "all") } returns CoreCatalogue(
             "answered",
             listOf(CoreCatalogueGroup(CoreIdentity("movie", 42, "Open example", 2020), listOf(release))),
@@ -678,9 +685,13 @@ class BasicUiTests {
         composeTestRule.onNodeWithTag("core_catalog_query").performTextInput("Open example")
         composeTestRule.onNodeWithText("Найти").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            composeTestRule.onAllNodesWithText("Open example (2020) · 1 раздач").fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodesWithTag("core_group_0").fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithTag("core_group_0").requestFocus().assertIsFocused().performClickEnter()
+        composeTestRule.onNodeWithTag("core_group_0").assertIsDisplayed()
+            .assertTextContains("Open example")
+            .assertTextContains("2020", substring = true)
+            .assertTextContains("1 раздача")
+            .requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.onNodeWithTag("core_release_0").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.onNodeWithText("Смотреть онлайн").requestFocus().assertIsFocused().performClickEnter()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
