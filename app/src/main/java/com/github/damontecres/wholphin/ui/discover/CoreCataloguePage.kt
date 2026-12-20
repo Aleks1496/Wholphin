@@ -300,7 +300,7 @@ internal fun ResultCard(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().testTag(tag).focusRequester(focus)
             .onFocusChanged { focused = it.isFocused }
-            .border(2.dp, if (focused) colors.primary else colors.outline.copy(alpha = 0.35f), shape),
+            .border(2.dp, if (focused) colors.primary else colors.onSurface.copy(alpha = 0.20f), shape),
         shape = CardDefaults.shape(shape = shape),
         scale = CardDefaults.scale(focusedScale = 1.025f),
     ) {
@@ -321,7 +321,7 @@ internal fun ResultCard(
             }
             Column(
                 modifier = Modifier.weight(1f).fillMaxHeight().padding(10.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(label, color = ink, style = MaterialTheme.typography.labelLarge,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
