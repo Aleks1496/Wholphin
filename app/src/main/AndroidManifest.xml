@@ -31,6 +31,9 @@
 
     <!-- Required for Android 11+ to query voice recognition availability -->
     <queries>
+        <package android:name="com.mxtech.videoplayer.pro" />
+        <package android:name="com.mxtech.videoplayer.ad" />
+        <package android:name="net.gtvbox.videoplayer" />
         <intent>
             <action android:name="android.speech.action.RECOGNIZE_SPEECH" />
         </intent>

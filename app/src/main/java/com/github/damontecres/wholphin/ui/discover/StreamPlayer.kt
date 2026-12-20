@@ -16,7 +16,7 @@ import com.github.damontecres.wholphin.ui.components.Button
 import kotlinx.coroutines.CompletableDeferred
 
 internal enum class StreamPlayer(val title: String) {
-    BUILTIN("Встроенный ExoPlayer"), VIMU("ViMu"), OTHER("Другой внешний"), ASK("Спрашивать каждый раз")
+    BUILTIN("Встроенный"), VIMU("ViMu"), MX("MX Player"), ASK("Всегда спрашивать")
 }
 
 private fun Context.settings() = getSharedPreferences("core_player", Context.MODE_PRIVATE)
@@ -55,33 +55,51 @@ internal class PlayerUnavailable : Exception()
 internal fun rememberStreamLauncher(): suspend (StreamPlayer, String, String, Long) -> ExternalResult {
     val context = LocalContext.current
     var pending by remember { mutableStateOf<CompletableDeferred<ExternalResult>?>(null) }
+    var mx by remember { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data = result.data
         pending?.complete(ExternalResult(
-            result.resultCode,
+            if (!mx) result.resultCode else when {
+                result.resultCode != android.app.Activity.RESULT_OK -> 4
+                data?.getStringExtra("end_by") == "playback_completion" -> 1
+                else -> 0
+            },
             data?.getIntExtra("position", -1)?.toLong(),
             data?.getIntExtra("duration", -1)?.toLong(),
         ))
     }
     return { player, url, title, offset ->
         val request = Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(url), "video/*")
+        mx = player == StreamPlayer.MX
         if (player == StreamPlayer.VIMU) {
             request.setPackage("net.gtvbox.videoplayer")
             request.putExtra("forcename", title)
             request.putExtra("startfrom", offset.toInt())
             request.putExtra("forceresume", false)
+        } else {
+            val candidates = listOf(
+                android.content.ComponentName("com.mxtech.videoplayer.pro", "com.mxtech.videoplayer.ActivityScreen"),
+                android.content.ComponentName("com.mxtech.videoplayer.ad", "com.mxtech.videoplayer.ad.ActivityScreen"),
+            )
+            request.component = candidates.firstOrNull {
+                runCatching { context.packageManager.getActivityInfo(it, 0) }
+                    .getOrNull()?.let { info -> info.enabled && info.exported } == true
+            } ?: throw PlayerUnavailable()
+            request.putExtra("return_result", true)
+            request.putExtra("title", title)
+            request.putExtra("position", offset.toInt())
         }
         if (request.resolveActivity(context.packageManager) == null) throw PlayerUnavailable()
-        val target = if (player == StreamPlayer.VIMU) request else Intent.createChooser(request, "Видеоплеер")
         val service = Intent(context, ExternalStreamService::class.java)
         val answer = CompletableDeferred<ExternalResult>()
         pending = answer
         try {
             ContextCompat.startForegroundService(context, service)
-            launcher.launch(target)
-            val result = answer.await()
-            if (player == StreamPlayer.VIMU) result else ExternalResult(0, null, null)
+            launcher.launch(request)
+            answer.await()
         } catch (_: android.content.ActivityNotFoundException) {
+            throw PlayerUnavailable()
+        } catch (_: SecurityException) {
             throw PlayerUnavailable()
         } finally {
             pending = null
