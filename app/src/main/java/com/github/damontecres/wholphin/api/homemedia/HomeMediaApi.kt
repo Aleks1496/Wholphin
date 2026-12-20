@@ -110,6 +110,48 @@ class HomeMediaApi private constructor(
     suspend fun openStream(releaseRef: String): CoreSession =
         execute(openRequest(releaseRef), 201) { wireJson.decodeFromString<CoreSession>(it) }
 
+    private fun catalogueRequest(path: String) = Request.Builder()
+        .url(base.newBuilder().addPathSegments("api/home-media/$path").build())
+        .header("Accept", "application/json")
+        .header("Authorization", "Bearer $sessionToken")
+
+    suspend fun recent(): List<RecentVideo> =
+        execute(catalogueRequest("history").get().build(), 200) {
+            wireJson.decodeFromString<List<RecentVideo>>(it)
+        }
+
+    suspend fun resumeStream(key: String): CoreSession {
+        require(key.matches(Regex("[0-9a-f]{64}")))
+        return execute(streamRequest("POST", body = jsonBody(ResumeRequest(key))), 201) {
+            wireJson.decodeFromString<CoreSession>(it)
+        }
+    }
+
+    private val posters by lazy { android.util.LruCache<String, android.graphics.Bitmap>(32) }
+    private val posterLocks = List(4) { kotlinx.coroutines.sync.Mutex() }
+
+    suspend fun poster(id: CoreIdentity): android.graphics.Bitmap? {
+        if (id.tmdbId <= 0 || id.kind !in setOf("movie", "tv")) return null
+        val key = "${id.kind}/${id.tmdbId}"
+        val gate = posterLocks[key.hashCode() and 3]
+        gate.lock()
+        try {
+            posters.get(key)?.let { return it }
+            val request = catalogueRequest("catalogue/poster")
+                .post(jsonBody(PosterRequest(id.kind, id.tmdbId))).build()
+            return execute(request, 200) { raw ->
+                val data = android.util.Base64.decode(wireJson.decodeFromString<PosterResponse>(raw).image, 0)
+                require(data.size <= 262144)
+                val opt = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size, opt)
+                require(opt.outWidth in 1..240 && opt.outHeight in 1..480)
+                android.graphics.BitmapFactory.decodeByteArray(data, 0, data.size)?.also { posters.put(key, it) }
+            }
+        } finally {
+            gate.unlock()
+        }
+    }
+
     suspend fun streamState(sessionId: String): CoreStreamState =
         execute(streamRequest("GET", sessionId), 200) { wireJson.decodeFromString<CoreStreamState>(it) }
 
@@ -335,7 +377,7 @@ private data class OpenStream(val releaseRef: String)
 private data class SelectFile(val fileId: Int)
 
 @Serializable
-data class CoreSession(val id: String, val state: String, val readers: Int)
+data class CoreSession(val id: String, val state: String, val readers: Int, val resumeFileId: Int? = null)
 
 @Serializable
 data class CorePlaybackFile(val id: Int, val name: String, val sizeBytes: Long)
@@ -373,3 +415,19 @@ data class CoreProgress(
     val updatedAt: String,
     val catalogue: CoreIdentity? = null,
 )
+
+@Serializable
+private data class ResumeRequest(val historyKey: String)
+@Serializable
+private data class PosterRequest(val kind: String, val tmdbId: Long)
+@Serializable
+private data class PosterResponse(val image: String)
+@Serializable
+data class RecentVideo(
+    val key: String, val fileName: String, val positionMs: Long, val durationMs: Long,
+    val completed: Boolean, val catalogue: CoreIdentity? = null,
+)
+
+internal fun latestVideos(records: List<RecentVideo>): List<RecentVideo> =
+    records.distinctBy { it.catalogue?.let { id -> "${id.kind}/${id.tmdbId}" } ?: it.key }
+        .filter { !it.completed && it.positionMs in 1 until it.durationMs }

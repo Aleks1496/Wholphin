@@ -19,6 +19,14 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import com.github.damontecres.wholphin.api.homemedia.HomeMediaApi
+import com.github.damontecres.wholphin.api.homemedia.RecentVideo
+import com.github.damontecres.wholphin.api.homemedia.latestVideos
+import com.github.damontecres.wholphin.ui.discover.CoreMediaSession
+import com.github.damontecres.wholphin.ui.discover.HomeMediaCatalogViewModel
+import com.github.damontecres.wholphin.ui.discover.ResultCard
+import com.github.damontecres.wholphin.services.createCoreExoPlayer
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -95,6 +103,7 @@ import timber.log.Timber
 import java.util.UUID
 import kotlin.time.Duration
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun HomePage(
     preferences: UserPreferences,
@@ -213,7 +222,52 @@ fun HomePage(
                     }
                 }
 
+            val account: HomeMediaCatalogViewModel = hiltViewModel()
+            val active by account.current.collectAsState()
+            val api = remember(active?.server?.url, active?.user?.id, active?.user?.accessToken) {
+                active?.let { HomeMediaApi.fromJellyfinSession(it.server.url, it.user.accessToken.orEmpty()) }
+            }
+            var records by remember(api) { mutableStateOf(emptyList<RecentVideo>()) }
+            var resume by remember(api) { mutableStateOf<RecentVideo?>(null) }
+            var reload by remember(api) { mutableStateOf(0) }
+            LifecycleStartEffect(api) {
+                reload++
+                onStopOrDispose { }
+            }
+            LaunchedEffect(api, reload) {
+                records = try {
+                    if (api == null) emptyList() else latestVideos(api.recent())
+                } catch (_: java.io.IOException) { emptyList() }
+            }
+            val chosen = resume
+            if (chosen != null && api != null) {
+                key(api, chosen.key) {
+                    CoreMediaSession(
+                        api = api,
+                        createPlayer = { createCoreExoPlayer(context.applicationContext, preferences.appPreferences) },
+                        modifier = Modifier.fillMaxSize(), onSave = null, resume = chosen,
+                        onExit = { resume = null; reload++ },
+                    )
+                }
+            }
             HomePageContent(
+                historyCount = records.size,
+                historyCard = { index, mod, clicked ->
+                    val record = records.getOrNull(index)
+                    if (record != null && api != null) {
+                        val minutes = record.positionMs / 60000
+                        Box(modifier = Modifier.width(310.dp)) {
+                            ResultCard(
+                                api = api, identity = record.catalogue, modifier = mod,
+                                label = record.catalogue?.title ?: "Раздача",
+                                title = record.fileName,
+                                footer = "Продолжить с %d:%02d:%02d".format(minutes / 60, minutes % 60, record.positionMs / 1000 % 60),
+                                tag = "history_$index", restore = false,
+                                onClick = { clicked(); resume = record },
+                            )
+                        }
+                    }
+                },
                 homeRows = homeRows,
                 position = position,
                 onFocusPosition = onFocusPosition,
@@ -291,6 +345,8 @@ fun HomePageContent(
     listState: LazyListState = rememberLazyListState(),
     takeFocus: Boolean = true,
     showEmptyRows: Boolean = false,
+    historyCount: Int = 0,
+    historyCard: @Composable (Int, Modifier, () -> Unit) -> Unit = { _, _, _ -> },
     headerComposable: @Composable (focusedItem: BaseItem?) -> Unit = { focusedItem ->
         HomePageHeader(
             item = focusedItem,
@@ -300,6 +356,10 @@ fun HomePageContent(
     },
     onClickViewMore: (RowColumn, HomeRowLoadingState.Success) -> Unit = { _, _ -> },
 ) {
+    val historyRow = homeRows.indexOfFirst { row ->
+        row is HomeRowLoadingState.Success &&
+            (row.rowType is HomeRowConfig.ContinueWatching || row.rowType is HomeRowConfig.ContinueWatchingCombined)
+    }
     val focusedItem =
         remember(homeRows, position) {
             (homeRows.getOrNull(position.row) as? HomeRowLoadingState.Success)?.items?.getOrNull(
@@ -373,7 +433,11 @@ fun HomePageContent(
                         Modifier
                             .focusRestorer(),
                 ) {
+                    if (historyRow < 0 && historyCount > 0 && homeRows.isEmpty()) {
+                        item { ResumeRow(historyCount, historyCard) }
+                    }
                     itemsIndexed(homeRows) { rowIndex, row ->
+                        if (rowIndex == 0 && historyRow < 0 && historyCount > 0) ResumeRow(historyCount, historyCard)
                         val rowModifier =
                             Modifier
                                 .animateItem(placementSpec = null)
@@ -402,11 +466,12 @@ fun HomePageContent(
                                 }
 
                                 is HomeRowLoadingState.Success -> {
-                                    if (row.items.isNotEmpty()) {
+                                    val extra = if (rowIndex == historyRow) historyCount else 0
+                                    if (row.items.isNotEmpty() || extra > 0) {
                                         val viewOptions = row.viewOptions
                                         ItemRow(
                                             title = row.title.getString(),
-                                            items = row.items,
+                                            items = if (extra > 0) row.items + List<BaseItem?>(extra) { null } else row.items,
                                             onClickItem =
                                                 remember(rowIndex, onClickItem) {
                                                     { index, item ->
@@ -463,7 +528,9 @@ fun HomePageContent(
                                                             }
                                                         }
                                                     }
-                                                HomePageCardContent(
+                                                if (index >= row.items.size) {
+                                                    historyCard(index - row.items.size, cardModifier.onFocusChanged { onFocus(it.isFocused) }, onClick)
+                                                } else HomePageCardContent(
                                                     index = index,
                                                     item = item,
                                                     onClick = onClick,
@@ -758,5 +825,14 @@ fun HomePageViewMoreCard(
         aspectRatio = aspectRatio,
         size = DpSize(height = viewOptions.heightDp.dp, width = Dp.Unspecified),
         showTitle = viewOptions.showTitles,
+    )
+}
+
+@Composable
+private fun ResumeRow(count: Int, card: @Composable (Int, Modifier, () -> Unit) -> Unit) {
+    ItemRow(
+        title = "Продолжить просмотр", items = List(count) { it },
+        onClickItem = { _, _ -> }, onLongClickItem = { _, _ -> },
+        cardContent = { index, _, mod, click, _ -> card(index, mod, click) },
     )
 }

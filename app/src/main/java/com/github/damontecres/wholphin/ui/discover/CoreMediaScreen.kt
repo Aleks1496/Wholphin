@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import com.github.damontecres.wholphin.api.homemedia.RecentVideo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -60,16 +62,18 @@ private class PlayerBinding {
 
 @UnstableApi
 @Composable
-private fun CoreMediaSession(
+internal fun CoreMediaSession(
     api: HomeMediaApi,
     createPlayer: suspend () -> ExoPlayer,
     modifier: Modifier,
     onSave: ((CoreRelease) -> Unit)?,
+    resume: RecentVideo? = null,
+    onExit: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val controller = remember(api) { CorePlaybackController(api) }
     val binding = remember { PlayerBinding() }
-    var selected by remember { mutableStateOf<CoreRelease?>(null) }
+    var active by remember { mutableStateOf(false) }
     var choice by remember { mutableStateOf<FileChoice?>(null) }
     var player by remember { mutableStateOf<ExoPlayer?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -77,16 +81,17 @@ private fun CoreMediaSession(
     var historyWarning by remember { mutableStateOf(false) }
     var stopping by remember { mutableStateOf(false) }
 
-    fun watch(release: CoreRelease) {
-        if (selected != null) return
-        selected = release
+    fun watch(release: CoreRelease?) {
+        if (active) return
+        active = true
         error = ""
         historyWarning = false
         stopping = false
         job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 controller.play(
-                    releaseRef = release.releaseRef,
+                    releaseRef = release?.releaseRef.orEmpty(),
+                    historyKey = resume?.key,
                     chooseFile = { files ->
                         val pending = FileChoice(files, CompletableDeferred())
                         choice = pending
@@ -110,7 +115,7 @@ private fun CoreMediaSession(
             } catch (e: HomeMediaHttpException) {
                 error = when (e.status) {
                     401, 403 -> "Необходимо повторно войти в профиль."
-                    404 -> "Раздача или сеанс недоступны. Повторите поиск."
+                    404 -> if (resume == null) "Раздача или сеанс недоступны. Повторите поиск." else "Исходная раздача или серия недоступна. Попробуйте позже."
                     429 -> "Достигнут лимит одновременных просмотров."
                     503 -> "Потоковый сервис пока недоступен."
                     else -> "Не удалось открыть или продолжить просмотр."
@@ -121,7 +126,8 @@ private fun CoreMediaSession(
                 binding.view?.player = null
                 choice = null
                 player = null
-                selected = null
+                active = false
+                if (resume != null && error.isEmpty()) onExit()
                 stopping = false
             }
         }
@@ -134,11 +140,21 @@ private fun CoreMediaSession(
         }
     }
 
-    BackHandler(enabled = selected != null) { stop() }
+    LaunchedEffect(resume?.key) { if (resume != null) watch(null) }
+    BackHandler(enabled = active) { stop() }
 
     // The catalogue is recreated after playback; no stale release references are reused.
     Box(modifier.fillMaxSize()) {
-        if (selected == null) {
+        if (resume != null && player == null) {
+            CoreFullscreenDialog(onDismissRequest = { if (active) stop() else onExit() }) {
+                Column(Modifier.align(Alignment.Center).padding(24.dp)) {
+                    Text(if (error.isEmpty()) "Возобновляем просмотр…" else error)
+                    Button(onClick = { if (active) stop() else onExit() }) {
+                        Text(if (active) "Отмена" else "Назад")
+                    }
+                }
+            }
+        } else if (!active) {
             Column(Modifier.fillMaxSize()) {
                 if (error.isNotEmpty()) Text(error, modifier = Modifier.padding(12.dp))
                 if (historyWarning) Text("Не удалось сохранить позицию просмотра.", modifier = Modifier.padding(12.dp))

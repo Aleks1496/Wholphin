@@ -1,7 +1,26 @@
 package com.github.damontecres.wholphin.ui.discover
 
 import android.os.SystemClock
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.produceState
+import com.github.damontecres.wholphin.api.homemedia.CoreIdentity
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.tv.material3.Card
+import androidx.tv.material3.CardDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,7 +59,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** Experimental screen; the production navigation and legacy catalogue stay unchanged. */
+/** TV catalogue and torrent selection share a D-pad navigable grid. */
 @Composable
 fun CoreCataloguePage(
     api: HomeMediaApi,
@@ -73,6 +92,9 @@ private fun CoreCatalogueSession(
     var unresolved by remember { mutableStateOf(false) }
     var release by remember { mutableStateOf<CoreRelease?>(null) }
 
+    var groupIndex by remember { mutableStateOf(0) }
+    var releaseIndex by remember { mutableStateOf(0) }
+
     fun search() {
         if (busy) return
         val title = query.text.toString().trim()
@@ -80,6 +102,8 @@ private fun CoreCatalogueSession(
             error = "Введите название фильма или сериала."
             return
         }
+        groupIndex = 0
+        releaseIndex = 0
         busy = true
         error = ""
         result = null
@@ -119,17 +143,17 @@ private fun CoreCatalogueSession(
     }
 
     BackHandler(busy || release != null || group != null || unresolved || result != null) { back() }
-    LaunchedEffect(Unit) { searchFocus.tryRequestFocus() }
     LaunchedEffect(result, group, unresolved, release) {
-        if (result != null) resultFocus.tryRequestFocus()
+        if (release != null) resultFocus.tryRequestFocus()
+        else if (result == null && !busy) searchFocus.tryRequestFocus()
     }
 
     Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Поиск фильмов и сериалов", style = MaterialTheme.typography.headlineSmall)
-        EditTextBox(state = query, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("core_catalog_query"))
+        if (result == null) Text("Поиск фильмов и сериалов", style = MaterialTheme.typography.headlineSmall)
+        if (result == null) EditTextBox(state = query, enabled = !busy, modifier = Modifier.fillMaxWidth().testTag("core_catalog_query"))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(modifier = Modifier.focusRequester(searchFocus), enabled = !busy, onClick = { search() }) {
-                Text("Найти")
+            Button(modifier = Modifier.focusRequester(searchFocus), enabled = !busy, onClick = { if (result == null) search() else { release = null; group = null; unresolved = false; result = null } }) {
+                Text(if (result == null) "Найти" else "Новый поиск")
             }
             if (busy || result != null) {
                 Button(onClick = { back() }) { Text(if (busy) "Отменить" else "Назад") }
@@ -162,50 +186,153 @@ private fun CoreCatalogueSession(
             }
             if (onSave == null) Text("Сохранение пока недоступно.")
         } else if (snapshot != null && (group != null || unresolved)) {
-            Text(group?.identity?.title ?: "Без точного совпадения", style = MaterialTheme.typography.titleLarge)
+            Text(group?.identity?.title ?: "Без точного совпадения", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val releases = group?.releases ?: snapshot.unresolved.map { it.release }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(releases.size) { index ->
-                    val item = releases[index]
-                    Button(
-                        modifier = Modifier.fillMaxWidth().testTag("core_release_$index").then(if (index == 0) Modifier.focusRequester(resultFocus) else Modifier),
-                        contentHeight = 76.dp,
-                        onClick = { release = item },
-                    ) {
-                        Column {
-                            Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(releaseSummary(item))
-                        }
+            key(group, unresolved) {
+                val state = rememberLazyGridState(initialFirstVisibleItemIndex = releaseIndex)
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(292.dp), state = state,
+                    modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    items(releases.size) { index ->
+                        val item = releases[index]
+                        ResultCard(
+                            api = api, identity = group?.identity,
+                            label = listOfNotNull(coreQuality(item.title), item.sourceName).joinToString("  ·  "),
+                            title = item.title,
+                            footer = "${formatCoreBytes(item.sizeBytes)}  ·  Сиды: ${item.seeders ?: "—"}",
+                            tag = "core_release_$index",
+                            restore = index == releaseIndex,
+                            onClick = { releaseIndex = index; release = item },
+                        )
                     }
                 }
             }
         } else if (snapshot != null) {
             if (snapshot.metadataStatus == "unavailable") Text("Метаданные временно недоступны. Раздачи показаны отдельно.")
-            Text("Источники: " + snapshot.sources.joinToString(" · ") { "${it.sourceId}: ${it.count} (${it.status})" }, maxLines = 2)
+            Text("Источники: " + snapshot.sources.joinToString(" · ") { "${it.sourceId}: ${it.count} (${it.status})" },
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (snapshot.groups.isEmpty() && snapshot.unresolved.isEmpty()) {
                 Text("В полученных ответах раздач нет. Проверьте состояние источников.")
             }
-            LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val state = rememberLazyGridState(initialFirstVisibleItemIndex = groupIndex)
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(292.dp), state = state,
+                modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
                 items(snapshot.groups.size) { index ->
                     val item = snapshot.groups[index]
-                    Button(
-                        modifier = Modifier.fillMaxWidth().testTag("core_group_$index").then(if (index == 0) Modifier.focusRequester(resultFocus) else Modifier),
-                        onClick = { group = item },
-                    ) {
-                        Text("${item.identity.title} (${item.identity.year}) · ${item.releases.size} раздач")
+                    val kind = when (item.identity.kind) {
+                        "tv", "series" -> "Сериал"
+                        "movie", "film" -> "Фильм"
+                        else -> "Каталог"
                     }
+                    ResultCard(
+                        api = api, identity = item.identity,
+                        label = if (item.identity.year > 0) "$kind  ·  ${item.identity.year}" else kind,
+                        title = item.identity.title,
+                        footer = coreReleaseCount(item.releases.size),
+                        tag = "core_group_$index",
+                        restore = index == groupIndex,
+                        onClick = { groupIndex = index; releaseIndex = 0; group = item },
+                    )
                 }
                 if (snapshot.unresolved.isNotEmpty()) {
                     item {
-                        Button(
-                            modifier = Modifier.fillMaxWidth().then(if (snapshot.groups.isEmpty()) Modifier.focusRequester(resultFocus) else Modifier),
-                            onClick = { unresolved = true },
-                        ) { Text("Без точного совпадения: ${snapshot.unresolved.size}") }
+                        ResultCard(
+                            api = api, identity = null,
+                            label = "Другие результаты",
+                            title = "Без точного совпадения",
+                            footer = coreReleaseCount(snapshot.unresolved.size),
+                            tag = "core_unresolved",
+                            restore = groupIndex == snapshot.groups.size,
+                            onClick = { groupIndex = snapshot.groups.size; releaseIndex = 0; unresolved = true },
+                        )
                     }
                 }
             }
         }
     }
+}
+
+private val resolutionPattern = Regex("""(?i)(?<![\p{L}\d])(2160|1080|720|576|480)([pi])?(?![\p{L}\d])|(?<![\p{L}\d])(4k|uhd)(?![\p{L}\d])""")
+
+internal fun coreQuality(title: String): String? {
+    val hit = resolutionPattern.find(title) ?: return null
+    val height = hit.groupValues[1]
+    if (height.isEmpty() || height == "2160") return "4K"
+    return height + hit.groupValues[2].lowercase()
+}
+
+internal fun coreReleaseCount(count: Int): String {
+    val word = when {
+        count % 100 in 11..14 -> "раздач"
+        count % 10 == 1 -> "раздача"
+        count % 10 in 2..4 -> "раздачи"
+        else -> "раздач"
+    }
+    return "$count $word"
+}
+
+@Composable
+internal fun ResultCard(
+    api: HomeMediaApi,
+    identity: CoreIdentity?,
+    modifier: Modifier = Modifier,
+    label: String,
+    title: String,
+    footer: String,
+    tag: String,
+    restore: Boolean,
+    onClick: () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val accent = if (focused) colors.primaryContainer else colors.surfaceVariant
+    val ink = if (focused) colors.onPrimaryContainer else colors.onSurface
+    val shape = RoundedCornerShape(14.dp)
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth().testTag(tag).focusRequester(focus)
+            .onFocusChanged { focused = it.isFocused }
+            .border(2.dp, if (focused) colors.primary else colors.outline.copy(alpha = 0.35f), shape),
+        shape = CardDefaults.shape(shape = shape),
+        scale = CardDefaults.scale(focusedScale = 1.025f),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(146.dp)
+                .background(Brush.linearGradient(listOf(accent, if (focused) accent else colors.surface)))
+        ) {
+            if (identity != null) {
+                val poster by produceState<android.graphics.Bitmap?>(null, api, identity) {
+                    value = null
+                    try { value = api.poster(identity) }
+                    catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { /* Text remains usable offline. */ }
+                }
+                poster?.let { bitmap ->
+                    Image(bitmap.asImageBitmap(), null, Modifier.width(96.dp).fillMaxHeight(), contentScale = ContentScale.Crop)
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f).fillMaxHeight().padding(10.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(label, color = ink, style = MaterialTheme.typography.labelLarge,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = ink, style = MaterialTheme.typography.titleMedium,
+                maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(footer, color = ink.copy(alpha = 0.86f), style = MaterialTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    }
+    if (restore) LaunchedEffect(tag) { focus.tryRequestFocus() }
 }
 
 /** No automatic episode inference: the server supplies the exact playable file list. */

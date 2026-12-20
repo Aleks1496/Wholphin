@@ -25,19 +25,20 @@ class CorePlaybackController(private val api: HomeMediaApi) {
         chooseFile: suspend (List<CorePlaybackFile>) -> Int,
         createPlayer: suspend () -> ExoPlayer,
         onHistoryWarning: () -> Unit,
+        historyKey: String? = null,
         onPlayerChanged: (ExoPlayer?) -> Unit = {},
     ) = withContext(Dispatchers.Main.immediate) {
-        val session = api.openStream(releaseRef)
+        val session = if (historyKey == null) api.openStream(releaseRef) else api.resumeStream(historyKey)
         api.duringPlayback(session.id) {
             val state = api.streamState(session.id)
             if (state.state != "ready" || state.files.isEmpty()) {
                 throw IOException("Core stream has no playable files")
             }
-            val fileId = chooseFile(state.files)
+            val fileId = if (historyKey == null) chooseFile(state.files) else requireNotNull(session.resumeFileId)
             require(state.files.any { it.id == fileId })
             api.selectFile(session.id, fileId)
             val previous = api.progress(session.id)
-            if (previous.fileId != fileId) throw IOException("Unexpected Core progress file")
+            if (previous.fileId != fileId || (historyKey != null && previous.key != historyKey)) throw IOException("Unexpected Core progress file")
             val tracker = CoreProgressTracker(previous) { position, duration, completed, revision ->
                 api.saveProgress(session.id, fileId, position, duration, completed, revision)
             }
@@ -65,6 +66,7 @@ class CorePlaybackController(private val api: HomeMediaApi) {
                 player.prepare()
                 player.play()
                 var nextSave = SystemClock.elapsedRealtime() + 30_000L
+                var playing = false
                 while (true) {
                     player.playerError?.let { throw it }
                     if (player.isPlaying) started = true
@@ -74,7 +76,9 @@ class CorePlaybackController(private val api: HomeMediaApi) {
                     }
                     if (ended) break
                     val now = SystemClock.elapsedRealtime()
-                    if (now >= nextSave) {
+                    val paused = playing && !player.playWhenReady
+                    playing = player.playWhenReady
+                    if (paused || now >= nextSave) {
                         latest?.let { persist(it) }
                         nextSave = SystemClock.elapsedRealtime() + 30_000L
                     }
